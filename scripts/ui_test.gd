@@ -1,0 +1,158 @@
+extends Node
+## Scripted test of the player's controls (run with:  -- --uitest).
+## Sends real keyboard/mouse events through Godot's input system and checks the results.
+
+var game
+var step: int = 0
+var t: float = 0.0
+var fails: Array = []
+var _enemy = null
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+
+func _key(k: Key, ctrl := false) -> void:
+	var e := InputEventKey.new()
+	e.keycode = k
+	e.physical_keycode = k
+	e.ctrl_pressed = ctrl
+	e.pressed = true
+	Input.parse_input_event(e)
+	var up := e.duplicate()
+	up.pressed = false
+	Input.parse_input_event(up)
+
+## Press or release a mouse button at a canvas position.
+func _mouse(canvas_pos: Vector2, button: MouseButton, pressed: bool) -> void:
+	# input events are in window pixels; the UI/camera use stretched canvas coordinates
+	var pos: Vector2 = get_viewport().get_final_transform() * canvas_pos
+	get_viewport().warp_mouse(canvas_pos)
+	var e := InputEventMouseButton.new()
+	e.button_index = button
+	e.position = pos
+	e.global_position = pos
+	e.pressed = pressed
+	Input.parse_input_event(e)
+
+func _click(canvas_pos: Vector2, button: MouseButton) -> void:
+	_mouse(canvas_pos, button, true)
+	_mouse(canvas_pos, button, false)
+
+func _check(ok: bool, what: String) -> void:
+	print("[uitest] %s %s" % ["PASS" if ok else "FAIL", what])
+	if not ok:
+		fails.append(what)
+
+func _screen_of(p: Vector3) -> Vector2:
+	return game.camera_rig.cam.unproject_position(p)
+
+func _process(delta: float) -> void:
+	t += delta / maxf(0.01, Engine.time_scale)
+	if t < 0.5:
+		return
+	t = 0.0
+	var p: Hero = game.player
+	step += 1
+	match step:
+		1:
+			p.gold = 2000.0
+			p.teleport(Vector3(-20, 0, 20))   # far from base: shopping must still work
+			_key(KEY_P)
+		2:
+			_check(game.hud.shop_open(), "P opens the shop")
+			game.hud._try_buy("ember_shard")
+			game.hud._try_buy("swift_boots")
+			_check(p.items == ["ember_shard", "swift_boots"], "buying two items away from base (%s)" % str(p.items))
+			_check(absf(p.gold - 1050.0) < 5.0, "gold was spent (%d left)" % int(p.gold))
+			p.gold += 600
+			game.hud._try_buy("arcane_slippers")
+			_check("arcane_slippers" in p.items and not "swift_boots" in p.items, "boots upgrade replaces Swift Boots")
+			_check(p.sell(0), "selling an item")
+			_key(KEY_ESCAPE)
+		3:
+			_check(not game.hud.shop_open(), "Esc closes the shop")
+			p.teleport(MapData.fountain_pos(p.team))
+			_key(KEY_Q, true)
+		4:
+			_check(p.ability_ranks[0] == 1, "Ctrl+Q learns Q")
+			_click(_screen_of(Vector3(-45, 0, 45)), MOUSE_BUTTON_RIGHT)
+		5:
+			_check(p.has_path() or p.flat_pos().distance_to(Vector3(-45, 0, 45)) < 3.0, "right-click gives a move order")
+			_key(KEY_S)
+		6:
+			_check(not p.has_path(), "S stops")
+			p.teleport(Vector3(-28, 0, 28))
+			game.camera_rig.snap_to(p.flat_pos())
+			p.mana = p.max_mana
+			_mouse(_screen_of(Vector3(-20, 0, 20)), MOUSE_BUTTON_MIDDLE, false)  # moves the mouse
+			_key(KEY_Q)
+		7:
+			_check(p.ability_cd[0] > 0.0, "Q casts a skillshot (cd %.1f)" % p.ability_cd[0])
+			_key(KEY_D)
+		8:
+			_check(p.spell_cd[0] > 0.0, "D casts Flash")
+			_key(KEY_F)
+		9:
+			_check(p.spell_cd[1] > 0.0 or p.spells[1] == "smite", "F casts Heal")
+			_key(KEY_B)
+		10:
+			_check(p.recall_t > 0.0, "B starts recall")
+			_key(KEY_Y)
+		11:
+			_check(not game.camera_rig.locked, "Y unlocks the camera")
+			_key(KEY_Y)
+			var mm: Rect2 = game.hud._mm_rect()
+			_click(mm.position + mm.size * 0.5, MOUSE_BUTTON_RIGHT)
+		12:
+			_check(p.has_path(), "right-click on the minimap moves")
+			var mm2: Rect2 = game.hud._mm_rect()
+			_mouse(mm2.position + mm2.size * Vector2(0.85, 0.15), MOUSE_BUTTON_LEFT, true)
+		13:
+			var cr = game.camera_rig
+			_check(cr.peek != null and cr.focus.distance_to(p.flat_pos()) > 25.0, "holding left on the minimap looks there")
+			var mm3: Rect2 = game.hud._mm_rect()
+			_mouse(mm3.position + mm3.size * Vector2(0.85, 0.15), MOUSE_BUTTON_LEFT, false)
+		14:
+			_check(game.camera_rig.peek == null, "releasing the minimap returns the camera to you")
+			_key(KEY_ESCAPE)
+		15:
+			_check(get_tree().paused, "Esc pauses the game")
+			game.hud.toggle_pause()
+		16:
+			_check(not get_tree().paused, "resume unpauses")
+			game.time = maxf(game.time, game.FIRST_WAVE - 1.0)
+		17, 18, 19, 20, 21, 22, 23, 24, 25:
+			# wait for an enemy minion that has walked out to the middle of the map
+			for u in game.units:
+				if u.kind == "minion" and u.team != p.team and not u.dead and u.flat_pos().length() < 35.0:
+					_enemy = u
+					break
+			if _enemy == null:
+				step -= 1
+			else:
+				p.teleport(_enemy.flat_pos() + Vector3(-6, 0, 6))
+				game.camera_rig.snap_to(p.flat_pos())
+				step = 25
+				t = -0.3
+		26:
+			if _enemy != null and is_instance_valid(_enemy):
+				_click(_screen_of(_enemy.position + Vector3(0, 1, 0)), MOUSE_BUTTON_RIGHT)
+		27:
+			_check(p.target != null and is_instance_valid(p.target) and p.target.team != p.team, "right-click on an enemy targets it")
+			p.cmd_stop()
+			p.acquire_t = 5.0   # stop idle auto-lock for this check
+			# left-click on the ground NEAR (not on) the enemy: auto-lock should still pick it
+			if _enemy != null and is_instance_valid(_enemy):
+				_click(_screen_of(_enemy.flat_pos() + Vector3(2.5, 0, 0)), MOUSE_BUTTON_LEFT)
+		28:
+			print("[uitest] info: player alive=%s hp=%d" % [not p.dead, int(p.hp)])
+			_check(p.target != null and is_instance_valid(p.target) and p.target.team != p.team, "left-click near an enemy attacks it (auto-lock)")
+			p.cmd_stop()
+			p.acquire_t = 0.0
+		29:
+			_check(p.target != null and is_instance_valid(p.target) and p.target.team != p.team, "standing still next to an enemy auto-attacks it")
+			game.hud.select_at(_screen_of(p.position + Vector3(0, 1, 0)))
+			_check(game.hud.selected == p, "clicking a unit selects it")
+		30:
+			print("[uitest] done, %d failure(s)" % fails.size())
+			get_tree().quit()
