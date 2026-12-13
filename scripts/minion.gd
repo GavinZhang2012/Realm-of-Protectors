@@ -24,10 +24,10 @@ func init_minion(g, t: int, type_name: String, lane_name: String, minutes: float
 	lane = lane_name
 	lane_pts = MapData.lane_points(lane, t)
 	var d: Dictionary = TYPES[mtype]
-	var grow := 1.0 + minutes * 0.08
+	var grow := 1.0 + minutes * 0.11
 	max_hp = d["hp"] * grow
 	hp = max_hp
-	ad = d["ad"] * (1.0 + minutes * 0.08)
+	ad = d["ad"] * (1.0 + minutes * 0.12)
 	attack_range = d["range"]
 	base_as = d["as"]
 	armor = d["armor"]

@@ -468,8 +468,8 @@ func update(delta: float) -> void:
 		if not step_path(delta):
 			attack_move = false
 		return
-	if not step_path(delta):
-		# idle: auto-lock onto an enemy that walks into attack range
+	if not step_path(delta) and controller == null:
+		# idle (human player only): auto-lock onto an enemy that walks into attack range
 		acquire_t -= delta
 		if acquire_t <= 0.0:
 			acquire_t = 0.2
