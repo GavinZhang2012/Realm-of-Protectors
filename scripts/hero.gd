@@ -4,8 +4,8 @@ extends Unit
 
 const MAX_LEVEL := 15
 const SPELLS := {
-	"flash": {"name": "Flash", "cd": 150.0, "desc": "Teleport a short distance toward the cursor."},
-	"heal": {"name": "Heal", "cd": 120.0, "desc": "Restore health and gain a burst of speed."},
+	"flash": {"name": "Flash", "cd": 100.0, "desc": "Teleport a short distance toward the cursor."},
+	"heal": {"name": "Heal", "cd": 80.0, "desc": "Restore health and gain a burst of speed."},
 	"smite": {"name": "Smite", "cd": 40.0, "desc": "Deal true damage to a monster or minion near the cursor."},
 }
 
@@ -109,7 +109,7 @@ func get_cdr() -> float:
 	return minf(0.45, cdr + b("cdr"))
 
 func xp_needed() -> float:
-	return 120.0 + 70.0 * (level - 1)
+	return 80.0 + 50.0 * (level - 1)
 
 func gain_xp(amount: float) -> void:
 	if level >= MAX_LEVEL:
@@ -373,9 +373,13 @@ func cmd_cast(slot: int, aim: Vector3, tgt = null) -> bool:
 		return false
 	cancel_recall()
 	mana -= cost
-	var a: Dictionary = abilities[slot]
-	ability_cd[slot] = float(Abilities.val(a, "cd", ability_ranks[slot], 5.0)) * (1.0 - get_cdr())
+	ability_cd[slot] = ability_cooldown(slot, ability_ranks[slot])
 	return true
+
+## Cooldown after cooldown reduction. v0.3: basic skills 20% shorter, ultimates 45% shorter.
+func ability_cooldown(slot: int, rank: int) -> float:
+	var base := float(Abilities.val(abilities[slot], "cd", rank, 5.0))
+	return base * (1.0 - get_cdr()) * (0.55 if slot == 3 else 0.8)
 
 func cmd_spell(i: int, aim: Vector3) -> bool:
 	if dead or not can_act() or spell_cd[i] > 0.0:

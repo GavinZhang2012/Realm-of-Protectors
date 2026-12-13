@@ -1,9 +1,9 @@
 extends Node
 ## Mouse & keyboard controls for the player's Protector.
 ## Left-click: basic attack (auto-locks the nearest enemy).  Right-click: move / attack.
-## Q W E R: abilities at cursor.  Ctrl+Q/W/E/R: level up.
+## 1 2 3 4: abilities at cursor.  Ctrl+1/2/3/4: level up.
 ## D / F: summoner spells.  A + left-click: attack-move.  S: stop.  B: recall.
-## P: shop.  Tab: scoreboard.  Y: camera lock.  Space: centre camera.  Esc: pause.
+## P: shop.  5 (or click the "Next item" card): buy the recommended item.  Tab: scoreboard.  Y: camera lock.  Space: centre camera.  Esc: pause.
 
 var game
 var attack_move_armed: bool = false
@@ -86,6 +86,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				p.cmd_move(mm)
 				game.fx.click_marker(mm, false)
 			return
+		if event.button_index == MOUSE_BUTTON_LEFT and game.hud.quick_buy_rect().has_point(mp):
+			game.hud.quick_buy()
+			return
 		if game.hud.is_over_ui(mp):
 			return
 		if event.button_index == MOUSE_BUTTON_RIGHT:
@@ -107,10 +110,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		var k: int = event.keycode
 		var slot := -1
 		match k:
-			KEY_Q: slot = 0
-			KEY_W: slot = 1
-			KEY_E: slot = 2
-			KEY_R: slot = 3
+			KEY_1, KEY_KP_1: slot = 0
+			KEY_2, KEY_KP_2: slot = 1
+			KEY_3, KEY_KP_3: slot = 2
+			KEY_4, KEY_KP_4: slot = 3
 		if slot != -1:
 			if event.ctrl_pressed:
 				if p.level_ability(slot):
@@ -132,6 +135,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				p.cmd_recall()
 			KEY_P:
 				game.hud.toggle_shop()
+			KEY_5, KEY_KP_5:
+				game.hud.quick_buy()
 			KEY_Y:
 				game.camera_rig.locked = not game.camera_rig.locked
 				game.hud.announce("Camera " + ("locked" if game.camera_rig.locked else "unlocked (move mouse to screen edge)"), Color(0.8, 0.9, 1), 1.2)
@@ -153,7 +158,7 @@ func _cast(slot: int) -> void:
 	if p.dead:
 		return
 	if p.ability_ranks[slot] == 0:
-		game.hud.announce("Ability not learned yet - press Ctrl+%s to level it up" % ["Q", "W", "E", "R"][slot], Color(1, 0.7, 0.4), 1.5)
+		game.hud.announce("Ability not learned yet - press Ctrl+%d to level it up" % (slot + 1), Color(1, 0.7, 0.4), 1.5)
 		return
 	if p.ability_cd[slot] > 0.0:
 		return

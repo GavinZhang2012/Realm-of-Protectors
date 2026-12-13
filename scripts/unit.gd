@@ -220,9 +220,11 @@ func take_damage(amount: float, dtype: String, source, show_number := true) -> f
 		if source != null and is_instance_valid(source):
 			pen = source.magic_pen
 		dmg *= 100.0 / (100.0 + maxf(0.0, get_mr() * (1.0 - pen)))
-	# towers and cores crumble as the match goes on (+25% damage taken per minute after 2:00)
+	# towers and cores crumble as the match goes on (+32% damage taken per minute after 2:00)
 	if structure:
-		dmg *= 1.0 + maxf(0.0, game.time / 60.0 - 2.0) * 0.25
+		dmg *= 1.0 + maxf(0.0, game.time / 60.0 - 2.0) * 0.32
+		if source != null and is_instance_valid(source) and source.kind == "minion":
+			dmg *= 1.5
 	# underdog bonus: lower-level Protectors hit higher-level ones harder (+6% per level, max +25%)
 	if kind == "hero" and source != null and is_instance_valid(source) and source.kind == "hero" and source.level < self.get("level"):
 		dmg *= 1.0 + minf(0.25, 0.06 * (int(self.get("level")) - source.level))

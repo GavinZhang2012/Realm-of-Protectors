@@ -7,6 +7,7 @@ var step: int = 0
 var t: float = 0.0
 var fails: Array = []
 var _enemy = null
+var _want: String = ""
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -71,10 +72,22 @@ func _process(delta: float) -> void:
 			_key(KEY_ESCAPE)
 		3:
 			_check(not game.hud.shop_open(), "Esc closes the shop")
+			# quick-buy: key 5 buys the next recommended item
+			_want = game.hud.next_item()
+			p.gold += 5000
+			_key(KEY_5)
+			step = 100
+		101:
+			_check(_want != "" and _want in p.items, "5 buys the recommended next item (%s)" % _want)
+			_want = game.hud.next_item()
+			_click(game.hud.quick_buy_rect().get_center(), MOUSE_BUTTON_LEFT)
+		102:
+			_check(_want != "" and _want in p.items, "clicking the Next item card buys it (%s)" % _want)
+			step = 3   # continue with step 4
 			p.teleport(MapData.fountain_pos(p.team))
-			_key(KEY_Q, true)
+			_key(KEY_1, true)
 		4:
-			_check(p.ability_ranks[0] == 1, "Ctrl+Q learns Q")
+			_check(p.ability_ranks[0] == 1, "Ctrl+1 learns ability 1")
 			_click(_screen_of(Vector3(-45, 0, 45)), MOUSE_BUTTON_RIGHT)
 		5:
 			_check(p.has_path() or p.flat_pos().distance_to(Vector3(-45, 0, 45)) < 3.0, "right-click gives a move order")
@@ -85,9 +98,9 @@ func _process(delta: float) -> void:
 			game.camera_rig.snap_to(p.flat_pos())
 			p.mana = p.max_mana
 			_mouse(_screen_of(Vector3(-20, 0, 20)), MOUSE_BUTTON_MIDDLE, false)  # moves the mouse
-			_key(KEY_Q)
+			_key(KEY_1)
 		7:
-			_check(p.ability_cd[0] > 0.0, "Q casts a skillshot (cd %.1f)" % p.ability_cd[0])
+			_check(p.ability_cd[0] > 0.0, "1 casts a skillshot (cd %.1f)" % p.ability_cd[0])
 			_key(KEY_D)
 		8:
 			_check(p.spell_cd[0] > 0.0, "D casts Flash")

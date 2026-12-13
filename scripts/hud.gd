@@ -21,7 +21,7 @@ var shop_refresh_t: float = 0.0
 var pause_panel: PanelContainer
 var end_panel: PanelContainer
 
-const SLOT_KEYS := ["Q", "W", "E", "R"]
+const SLOT_KEYS := ["1", "2", "3", "4"]
 const PANEL_W := 720.0
 const PANEL_H := 150.0
 const MM := 230.0
@@ -52,6 +52,7 @@ func _process(delta: float) -> void:
 			feed_list.remove_at(i)
 	for i in 4:
 		flash_t[i] = maxf(0.0, flash_t[i] - rd)
+	_item_reminder(rd)
 	if shop_panel.visible:
 		shop_refresh_t -= rd
 		if shop_refresh_t <= 0.0:
@@ -60,6 +61,28 @@ func _process(delta: float) -> void:
 	overlay.queue_redraw()
 
 # ================================================================== public API
+var _remind_t: float = 0.0
+var _reminded_id: String = ""
+
+## Don't let the player forget to buy: auto-buy (menu option), or a reminder when an item becomes affordable
+## and again every 25 s while it stays unbought.
+func _item_reminder(rd: float) -> void:
+	if game == null or game.player == null or game.game_over or Global.autotest or get_tree().paused:
+		return
+	var p: Hero = game.player
+	var id := next_item()
+	if id == "" or p.can_buy(id) != "":
+		_reminded_id = ""
+		return
+	if Global.auto_buy:
+		quick_buy()
+		return
+	_remind_t -= rd
+	if id != _reminded_id or _remind_t <= 0.0:
+		_reminded_id = id
+		_remind_t = 25.0
+		announce("You can buy %s!  Press 5" % Items.LIST[id]["name"], Color(1, 0.85, 0.3), 2.5)
+
 func announce(text: String, c: Color, dur: float) -> void:
 	announcements.append({"text": text, "color": c, "t": dur})
 	if announcements.size() > 3:
@@ -86,10 +109,43 @@ func _stats_rect() -> Rect2:
 
 func _mm_rect() -> Rect2:
 	var s := overlay.size
-	return Rect2(s.x - MM - 10.0, s.y - MM - 10.0, MM, MM)
+	return Rect2(10.0, 10.0, MM, MM)   # top-left corner
+
+## The "Next item" card to the right of the ability bar.
+func quick_buy_rect() -> Rect2:
+	var r := _panel_rect()
+	return Rect2(r.end.x + 4.0, r.position.y + 10.0, 200.0, PANEL_H - 10.0)
+
+## The next item from your role's recommended build that you can still buy ("" when done).
+func next_item() -> String:
+	var p: Hero = game.player
+	for id in Items.BUILDS[p.role]:
+		if id in p.items:
+			continue
+		var why: String = p.can_buy(id)
+		if why.begins_with("You can only carry") or why.begins_with("You already"):
+			continue
+		return id
+	return ""
+
+func quick_buy() -> void:
+	var p: Hero = game.player
+	var id := next_item()
+	if id == "":
+		announce("Your build is complete - press P to browse the shop", Color(0.9, 0.9, 0.9), 1.5)
+		return
+	var why: String = p.can_buy(id)
+	if why == "":
+		p.buy(id)
+		announce("Bought %s!" % Items.LIST[id]["name"], Color(1, 0.85, 0.3), 1.6)
+		game.fx.number(p.position + Vector3(0, 4.5, 0), "+ " + Items.LIST[id]["name"], Color(1, 0.85, 0.3))
+		if shop_panel.visible:
+			_rebuild_shop_items()
+	else:
+		announce(why, Color(1, 0.7, 0.4), 1.2)
 
 func is_over_ui(mp: Vector2) -> bool:
-	if _panel_rect().has_point(mp) or _stats_rect().has_point(mp) or _mm_rect().has_point(mp):
+	if _panel_rect().has_point(mp) or _stats_rect().has_point(mp) or _mm_rect().has_point(mp) or quick_buy_rect().has_point(mp):
 		return true
 	if shop_panel.visible and shop_panel.get_global_rect().has_point(mp):
 		return true
@@ -140,6 +196,7 @@ func _draw_overlay() -> void:
 	_draw_feed()
 	_draw_minimap()
 	_draw_bottom()
+	_draw_next_item()
 	_draw_selected()
 	_draw_announcements()
 	if show_help:
@@ -245,7 +302,7 @@ func _draw_team_panels() -> void:
 	for side in [0, 1]:
 		var t: int = pt if side == 0 else 1 - pt
 		var x := 10.0 if side == 0 else overlay.size.x - 210.0
-		var y := 12.0
+		var y := 12.0 if side == 1 else MM + 18.0   # your team sits under the minimap
 		_text(Vector2(x, y + 10), ("Your team - " if side == 0 else "Enemy team - ") + Global.team_name(t), 13, Global.team_color(t))
 		y += 18.0
 		for h in game.heroes:
@@ -389,7 +446,7 @@ func _draw_bottom() -> void:
 			_text(Vector2(ar.position.x, ar.position.y + 40), _initials(a["name"]), 22, Color(1, 1, 1) if rank > 0 else Color(0.5, 0.5, 0.5), HORIZONTAL_ALIGNMENT_CENTER, ar.size.x)
 		_text(ar.position + Vector2(4, 15), SLOT_KEYS[i], 13, Color(1, 0.9, 0.6))
 		if rank > 0 and p.ability_cd[i] > 0.0:
-			var a_cd := float(Abilities.val(a, "cd", rank, 5.0)) * (1.0 - p.get_cdr())
+			var a_cd := p.ability_cooldown(i, rank)
 			var frac := clampf(p.ability_cd[i] / maxf(0.1, a_cd), 0.0, 1.0)
 			overlay.draw_rect(Rect2(ar.position.x, ar.position.y + ar.size.y * (1.0 - frac), ar.size.x, ar.size.y * frac), Color(0, 0, 0, 0.65))
 			_text(Vector2(ar.position.x, ar.position.y + 42), "%d" % int(ceil(p.ability_cd[i])), 24, Color(1, 1, 1), HORIZONTAL_ALIGNMENT_CENTER, ar.size.x)
@@ -460,7 +517,7 @@ func _draw_bottom() -> void:
 	# buffs
 	# row 1 above the panel: skill points (left) ; row 2: active buffs ; row 3: recall bar
 	if p.skill_points > 0:
-		_text(Vector2(r.position.x + 140, r.position.y - 26), "%d skill point%s - press Ctrl+Q/W/E/R" % [p.skill_points, "s" if p.skill_points > 1 else ""], 15, Color(1, 0.95, 0.3))
+		_text(Vector2(r.position.x + 140, r.position.y - 26), "%d skill point%s - press Ctrl+1/2/3/4" % [p.skill_points, "s" if p.skill_points > 1 else ""], 15, Color(1, 0.95, 0.3))
 	var bx := r.position.x
 	for bf in p.buffs:
 		var txt := "%s %ds" % [bf["name"], int(ceil(bf["t"]))]
@@ -476,6 +533,41 @@ func _draw_bottom() -> void:
 	if hover_item != -1:
 		var id2: String = p.items[hover_item]
 		_tooltip(_item_rect(hover_item).position, Items.LIST[id2]["name"], Items.stat_lines(id2))
+
+const CAT_COLORS := {"attack": Color(0.6, 0.25, 0.2), "magic": Color(0.4, 0.25, 0.6), "defense": Color(0.25, 0.45, 0.3), "boots": Color(0.45, 0.4, 0.25)}
+
+## Big "Next item" card: shows what to buy next, how close you are, and glows when you can afford it.
+func _draw_next_item() -> void:
+	var p: Hero = game.player
+	var r := quick_buy_rect()
+	var id := next_item()
+	if id == "":
+		_box(r, Color(0.07, 0.08, 0.11, 0.88))
+		_text(Vector2(r.position.x, r.position.y + 60), "Build complete!", 16, Color(0.8, 1, 0.8), HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+		_text(Vector2(r.position.x, r.position.y + 84), "P = browse the shop", 12, Color(0.8, 0.8, 0.8), HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+		return
+	var it: Dictionary = Items.LIST[id]
+	var price: int = p.price_of(id)
+	var ok: bool = p.can_buy(id) == ""
+	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 160.0)
+	var border := Color(1, 0.85, 0.25).lerp(Color(1, 1, 0.7), pulse) if ok else Color(0.75, 0.65, 0.4)
+	_box(r, Color(0.16, 0.13, 0.05, 0.95) if ok else Color(0.07, 0.08, 0.11, 0.9), border)
+	if ok:
+		overlay.draw_rect(r.grow(3.0 + 3.0 * pulse), Color(1, 0.85, 0.25, 0.25 + 0.4 * pulse), false, 3.0)
+	_text(Vector2(r.position.x + 8, r.position.y + 16), "NEXT ITEM", 12, Color(1, 0.88, 0.5))
+	var ic := Rect2(r.position.x + 8, r.position.y + 24, 46, 46)
+	_box(ic, CAT_COLORS[it["cat"]])
+	_text(Vector2(ic.position.x, ic.position.y + 30), _initials(it["name"]), 16, Color(1, 1, 1), HORIZONTAL_ALIGNMENT_CENTER, ic.size.x)
+	_text(Vector2(r.position.x + 60, r.position.y + 40), it["name"], 14, Color(1, 1, 1), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 64)
+	_text(Vector2(r.position.x + 60, r.position.y + 60), "%dg" % price, 14, Color(1, 0.85, 0.25))
+	_bar(Rect2(r.position.x + 8, r.position.y + 80, r.size.x - 16, 10), p.gold / maxf(1.0, price), Color(1, 0.8, 0.2) if ok else Color(0.7, 0.55, 0.2))
+	if ok:
+		_text(Vector2(r.position.x, r.position.y + 112), "CLICK or press 5 to BUY", 14, Color(1, 0.95, 0.5).lerp(Color(1, 1, 1), pulse), HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+	else:
+		_text(Vector2(r.position.x, r.position.y + 112), "Need %dg more" % maxi(0, price - int(p.gold)), 13, Color(0.8, 0.8, 0.8), HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+	_text(Vector2(r.position.x, r.position.y + 132), "P = full shop", 11, Color(0.65, 0.65, 0.65), HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+	if r.has_point(overlay.get_local_mouse_position()):
+		_tooltip(r.position, it["name"], Items.stat_lines(id))
 
 func _ability_tooltip(i: int) -> void:
 	var p: Hero = game.player
@@ -493,7 +585,7 @@ func _ability_tooltip(i: int) -> void:
 		lines.append("Stun: %.1fs" % float(Abilities.val(a, "stun", rank)))
 	if a.has("root"):
 		lines.append("Root: %.1fs" % float(Abilities.val(a, "root", rank)))
-	lines.append("Cooldown: %.1fs   Mana: %d" % [float(Abilities.val(a, "cd", rank, 5.0)) * (1.0 - p.get_cdr()), int(Abilities.val(a, "mana", rank, 0))])
+	lines.append("Cooldown: %.1fs   Mana: %d" % [p.ability_cooldown(i, rank), int(Abilities.val(a, "mana", rank, 0))])
 	var title := "%s  [%s]  rank %d/%d" % [a["name"], SLOT_KEYS[i], p.ability_ranks[i], p.max_rank(i)]
 	if i == 3:
 		title += "  (ultimate, unlocks at level 4/8/12)"
@@ -529,19 +621,22 @@ func _draw_help() -> void:
 	var lines := [
 		"Left-click: basic attack (auto-locks)",
 		"Right-click: move / attack",
-		"Q W E R: abilities at the mouse",
-		"Ctrl+Q/W/E/R: level up an ability",
+		"1 2 3 4: abilities at the mouse",
+		"Ctrl+1/2/3/4: level up an ability",
 		"D: Flash    F: Heal / Smite",
 		"S: stop    B: recall    P: shop (anywhere)",
+		"5: buy the recommended next item",
 		"Tab: scores   Y: camera lock   Space: centre",
 		"Hold left-click on minimap: look there",
 		"Esc: pause    F1: hide this help",
 	]
-	# sits under the ally panel on the left, clear of the bottom bar and stats panel
-	var y := 236.0
-	_box(Rect2(8, y - 16, 300, lines.size() * 17.0 + 10), Color(0.05, 0.06, 0.08, 0.55), Color(0.4, 0.36, 0.25, 0.6))
+	# bottom-right, above the "Next item" card and clear of the kill feed
+	var bh := lines.size() * 17.0 + 10.0
+	var x := overlay.size.x - 308.0
+	var y := overlay.size.y - PANEL_H - 20.0 - bh + 16.0
+	_box(Rect2(x, y - 16, 300, bh), Color(0.05, 0.06, 0.08, 0.55), Color(0.4, 0.36, 0.25, 0.6))
 	for l in lines:
-		_text(Vector2(14, y), l, 12, Color(0.9, 0.9, 0.9, 0.9), HORIZONTAL_ALIGNMENT_LEFT, -1, false)
+		_text(Vector2(x + 6, y), l, 12, Color(0.9, 0.9, 0.9, 0.9), HORIZONTAL_ALIGNMENT_LEFT, -1, false)
 		y += 17.0
 
 func _draw_scoreboard() -> void:

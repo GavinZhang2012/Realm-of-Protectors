@@ -23,17 +23,21 @@ var player_protector := "morwen"
 var difficulty := 1
 var auto_level := false
 var shadows := true
+var auto_buy := false      # buy the next recommended item automatically
 var autotest := false
 var result := {}
 var shot_path := ""        # --shot=<file.png>: save a screenshot after shot_time game-seconds, then quit
 var shot_time := 40.0
 var start_now := false     # --play: skip the menu
+var debug_lanes := false  # --lanes: print how far each lane has pushed (autotest)
 var uitest := false        # --uitest: scripted test of the player controls
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	if "--autotest" in args:
 		autotest = true
+	if "--lanes" in args:
+		debug_lanes = true
 	if "--play" in args:
 		start_now = true
 	if "--uitest" in args:

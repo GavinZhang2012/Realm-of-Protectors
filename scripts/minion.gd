@@ -3,9 +3,9 @@ extends Unit
 ## Lane minion: marches along its lane and fights whatever is nearby.
 
 const TYPES := {
-	"melee": {"hp": 460.0, "ad": 14.0, "range": 1.6, "as": 0.8, "armor": 10.0, "mr": 0.0, "gold": 26, "xp": 60.0, "ranged": false},
-	"caster": {"hp": 300.0, "ad": 22.0, "range": 8.5, "as": 0.7, "armor": 0.0, "mr": 10.0, "gold": 19, "xp": 30.0, "ranged": true},
-	"cannon": {"hp": 850.0, "ad": 40.0, "range": 8.5, "as": 0.5, "armor": 20.0, "mr": 20.0, "gold": 65, "xp": 95.0, "ranged": true},
+	"melee": {"hp": 330.0, "ad": 14.0, "range": 1.6, "as": 0.8, "armor": 4.0, "mr": 0.0, "gold": 26, "xp": 60.0, "ranged": false},
+	"caster": {"hp": 210.0, "ad": 22.0, "range": 8.5, "as": 0.7, "armor": 0.0, "mr": 10.0, "gold": 19, "xp": 30.0, "ranged": true},
+	"cannon": {"hp": 620.0, "ad": 40.0, "range": 8.5, "as": 0.5, "armor": 10.0, "mr": 10.0, "gold": 65, "xp": 95.0, "ranged": true},
 }
 const AGGRO := 9.0
 
@@ -24,7 +24,7 @@ func init_minion(g, t: int, type_name: String, lane_name: String, minutes: float
 	lane = lane_name
 	lane_pts = MapData.lane_points(lane, t)
 	var d: Dictionary = TYPES[mtype]
-	var grow := 1.0 + minutes * 0.11
+	var grow := 1.0 + minutes * 0.08
 	max_hp = d["hp"] * grow
 	hp = max_hp
 	ad = d["ad"] * (1.0 + minutes * 0.12)
@@ -35,7 +35,8 @@ func init_minion(g, t: int, type_name: String, lane_name: String, minutes: float
 	ranged = d["ranged"]
 	gold_value = d["gold"]
 	xp_value = d["xp"]
-	move_speed = 6.2
+	# outer lanes are ~40% longer than mid, so their minions walk faster to reach the bases in time
+	move_speed = 6.2 if lane == "mid" else 8.2
 	radius = 0.85 if mtype == "cannon" else 0.6
 	bar_height = 2.6
 	display_name = mtype.capitalize() + " Minion"

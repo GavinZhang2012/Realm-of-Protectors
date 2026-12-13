@@ -9,7 +9,7 @@ Roles: **Vanguard** (top), **Arcanist** (mid), **Stalker** (jungle), **Ranger** 
 - Or open `project.godot` in Godot and press F5.
 
 ## Controls
-Left-click: basic attack (auto-locks) · Right-click: move/attack · Q W E R: abilities at the cursor · Ctrl+Q/W/E/R: level up · D: Flash · F: Heal/Smite ·
+Left-click: basic attack (auto-locks) · Right-click: move/attack · 1 2 3 4: abilities at the cursor · Ctrl+1/2/3/4: level up · 5: buy next item · D: Flash · F: Heal/Smite ·
 S: stop · B: recall · P: shop (anywhere) · hold left-click on minimap: look there · Tab: scores · Y: camera lock · Space: centre camera · Esc: pause · F12: screenshot
 
 ## Tests

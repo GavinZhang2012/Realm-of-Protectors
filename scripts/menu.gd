@@ -99,17 +99,18 @@ func _howto_screen() -> void:
 [b]Gold & levels[/b]: last-hit minions and monsters for gold, kill enemy Protectors (250g, more if they are on a streak) and towers. XP comes from being near dying enemies. Max level 15. Press P to shop [i]anywhere[/i] on the map. Games last about 8 minutes.
 [b]Comebacks[/b]: if your team is behind you earn extra gold and XP, and you deal extra damage to higher-level enemy Protectors. Enemies are hidden unless your team can see them.
 
-[b]Abilities[/b]: Q W E and an ultimate R (unlocks at level 4). You get one skill point per level: press [b]Ctrl + Q/W/E/R[/b] to learn or rank up.
+[b]Abilities[/b]: 1 2 3 and an ultimate on 4 (unlocks at level 4). You get one skill point per level: press [b]Ctrl + 1/2/3/4[/b] to learn or rank up.
+[b]Equipment[/b]: the [color=#ffd27f]Next item[/color] card beside your abilities glows when you can afford your next recommended item - click it or press [b]5[/b]. Or tick "Auto-buy" on the setup screen.
 
 [b]Controls[/b]
   Left-click - basic attack (locks onto the nearest enemy)    Right-click - move / attack
-  Q W E R - cast at the mouse cursor              S - stop
+  1 2 3 4 - cast at the mouse cursor              S - stop
   D - Flash        F - Heal (or Smite for Stalkers)
-  B - recall to base (6 s, cancelled by damage)    P - shop
+  B - recall to base (6 s, cancelled by damage)    P - shop    5 - buy next item
   Tab - scoreboard    Y - lock/unlock camera    Space - centre camera    Mouse wheel - zoom
   Hold left-click on minimap - look there    Right-click minimap - walk there    Esc - pause
 
-[b]Jungle[/b]: Azure Sentinel (cooldown buff), Ember Brute (burning attacks), wolves and raptors. The [color=#80d0ff]Storm Drake[/color] (2:30) gives the whole team +6% damage; the [color=#c080ff]Ancient Colossus[/color] (10:00) gives the team a big temporary power boost."""
+[b]Jungle[/b]: Azure Sentinel (cooldown buff), Ember Brute (burning attacks), wolves and raptors. The [color=#80d0ff]Storm Drake[/color] (1:30) gives the whole team +5% damage; the [color=#c080ff]Ancient Colossus[/color] (5:00) gives the team a big temporary power boost."""
 	v.add_child(t)
 	var back := _btn("Back", Vector2(200, 46), 20)
 	back.pressed.connect(_main_screen)
@@ -170,6 +171,11 @@ func _setup_screen() -> void:
 	al.button_pressed = Global.auto_level
 	al.toggled.connect(func(on): Global.auto_level = on)
 	opts.add_child(al)
+	var ab := CheckBox.new()
+	ab.text = "Auto-buy recommended equipment"
+	ab.button_pressed = Global.auto_buy
+	ab.toggled.connect(func(on): Global.auto_buy = on)
+	opts.add_child(ab)
 	var sh := CheckBox.new()
 	sh.text = "Shadows (turn off on slow PCs)"
 	sh.button_pressed = Global.shadows
@@ -214,7 +220,7 @@ func _pick_protector(id: String) -> void:
 	var pd: Dictionary = Protectors.LIST[id]
 	var info: Dictionary = Global.ROLE_INFO[pd["role"]]
 	var txt := "[center][b][font_size=24]%s, %s[/font_size][/b]\n[i]%s[/i]\nRole: %s (%s). %s[/center]\n" % [pd["name"], pd["title"], pd["lore"], info["name"], info["lane_name"], info["desc"]]
-	var keys := ["Q", "W", "E", "R"]
+	var keys := ["1", "2", "3", "4 (ultimate)"]
 	for i in 4:
 		var a: Dictionary = pd["abilities"][i]
 		txt += "[color=#ffd27f][b]%s - %s[/b][/color]: %s\n" % [keys[i], a["name"], a["desc"]]

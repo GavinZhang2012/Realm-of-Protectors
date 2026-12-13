@@ -928,6 +928,20 @@ func _autotest_report(delta: float) -> void:
 			if u.kind == "minion":
 				minions += 1
 		print("[autotest] %s kills %d:%d towers alive %d:%d minions %d units %d fps %d" % [_clock(), team_kills[0], team_kills[1], alive[0], alive[1], minions, units.size(), Engine.get_frames_per_second()])
+		if Global.debug_lanes:
+			var txt := ""
+			for ln in ["top", "mid", "bot"]:
+				var total: float = lane_cum[ln][lane_cum[ln].size() - 1]
+				for tm in [0, 1]:
+					var f = lane_front(tm, ln)
+					var n := 0
+					for u in units:
+						if u.kind == "minion" and not u.dead and u.team == tm and u.lane == ln:
+							n += 1
+					txt += " %s%d:%d%%(%d)" % [ln, tm, int(lane_progress(ln, f.flat_pos(), tm) / total * 100.0) if f != null else -1, n]
+					if f != null:
+						txt += "@(%d,%d)wp%d tgt=%s" % [int(f.position.x), int(f.position.z), f.wp_i, f.target.kind if f.target != null and is_instance_valid(f.target) else "-"]
+			print("[lanes]" + txt)
 		if int(time) % 300 < 60:
 			_print_heroes()
 	if time > 45.0 * 60.0:
