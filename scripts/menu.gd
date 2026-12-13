@@ -96,17 +96,18 @@ func _howto_screen() -> void:
   [color=#9fff9f]Stalker[/color] (jungler) - the jungle between the lanes, has Smite
   [color=#ffd27f]Ranger[/color] (marksman) - bottom "Gold Lane"
 
-[b]Gold & levels[/b]: last-hit minions and monsters for gold, kill enemy Protectors (300g) and towers. XP comes from being near dying enemies. Max level 15. Spend gold at your fountain shop (P).
+[b]Gold & levels[/b]: last-hit minions and monsters for gold, kill enemy Protectors (250g, more if they are on a streak) and towers. XP comes from being near dying enemies. Max level 15. Press P to shop [i]anywhere[/i] on the map. Games last about 8 minutes.
+[b]Comebacks[/b]: if your team is behind you earn extra gold and XP, and you deal extra damage to higher-level enemy Protectors. Enemies are hidden unless your team can see them.
 
 [b]Abilities[/b]: Q W E and an ultimate R (unlocks at level 4). You get one skill point per level: press [b]Ctrl + Q/W/E/R[/b] to learn or rank up.
 
 [b]Controls[/b]
-  Right-click - move / attack a target           Q W E R - cast at the mouse cursor
-  A + Left-click - attack-move                    S - stop
+  Left-click - basic attack (locks onto the nearest enemy)    Right-click - move / attack
+  Q W E R - cast at the mouse cursor              S - stop
   D - Flash        F - Heal (or Smite for Stalkers)
   B - recall to base (6 s, cancelled by damage)    P - shop
   Tab - scoreboard    Y - lock/unlock camera    Space - centre camera    Mouse wheel - zoom
-  Left-click minimap - look there    Right-click minimap - walk there    Esc - pause
+  Hold left-click on minimap - look there    Right-click minimap - walk there    Esc - pause
 
 [b]Jungle[/b]: Azure Sentinel (cooldown buff), Ember Brute (burning attacks), wolves and raptors. The [color=#80d0ff]Storm Drake[/color] (2:30) gives the whole team +6% damage; the [color=#c080ff]Ancient Colossus[/color] (10:00) gives the team a big temporary power boost."""
 	v.add_child(t)

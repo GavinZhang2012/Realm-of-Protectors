@@ -20,7 +20,7 @@ func init_structure(g, t: int, kind_name: String, lane_name: String, tier_n: int
 	tier = tier_n
 	cc_immune = true
 	if kind == "core":
-		max_hp = 4000.0
+		max_hp = 3500.0
 		armor = 50.0
 		mr = 50.0
 		radius = 4.0
@@ -28,7 +28,7 @@ func init_structure(g, t: int, kind_name: String, lane_name: String, tier_n: int
 		display_name = "Core"
 		model = Models.core(t)
 	else:
-		max_hp = [0.0, 2200.0, 2600.0, 3000.0][tier]
+		max_hp = [0.0, 1900.0, 2300.0, 2700.0][tier]
 		armor = 40.0
 		mr = 40.0
 		ad = 150.0 + 15.0 * tier

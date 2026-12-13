@@ -87,7 +87,7 @@ func _power(list: Array) -> float:
 	return p
 
 func _current_lane() -> String:
-	if game.time > 6.0 * 60.0:
+	if game.time > 5.0 * 60.0:
 		return "mid"
 	if h.lane == "jungle":
 		return "jungle"

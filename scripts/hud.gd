@@ -708,7 +708,7 @@ func _refresh_shop() -> void:
 				if game.player.sell(idx):
 					shop_msg.text = "Sold."
 				else:
-					shop_msg.text = "You can only sell in your base."
+					shop_msg.text = "Could not sell that item."
 				for c in shop_inv.get_children():
 					shop_inv.remove_child(c)
 					c.queue_free()
