@@ -39,8 +39,7 @@ func _ready() -> void:
 	randomize()
 	Engine.time_scale = 1.0
 	nav = NavGrid.new()
-	_build_environment()
-	_build_map()
+	_build_world()
 	fx = FX.new()
 	fx.game = self
 	add_child(fx)
@@ -52,6 +51,8 @@ func _ready() -> void:
 	add_child(camera_rig)
 	camera_rig.follow = player
 	camera_rig.snap_to(player.flat_pos())
+	if Global.sfx:
+		Global.sfx.listener = camera_rig
 	hud = HUDScript.new()
 	hud.game = self
 	add_child(hud)
@@ -67,190 +68,13 @@ func _ready() -> void:
 		add_child(tst)
 
 # ================================================================== world building
-func _build_environment() -> void:
-	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.1, 0.16, 0.12)
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.55, 0.6, 0.75)
-	env.ambient_light_energy = 0.4
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	var we := WorldEnvironment.new()
-	we.environment = env
-	add_child(we)
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-58, -35, 0)
-	sun.light_energy = 0.85
-	sun.light_color = Color(1.0, 0.96, 0.88)
-	sun.shadow_enabled = Global.shadows
-	sun.directional_shadow_max_distance = 90.0
-	add_child(sun)
+var world: WorldBuilder
 
-func _flat_box(center: Vector3, size: Vector3, rot_y: float, c: Color) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	mi.mesh = Models.box(size)
-	mi.material_override = Models.mat(c, 0.0, 0.95)
-	mi.position = center
-	mi.rotation.y = rot_y
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
-	return mi
+func _build_world() -> void:
+	world = WorldBuilder.new()
+	world.build(self, nav, Global.quality)
+	WorldBuilder.add_vignette(self, 0.42)
 
-func _flat_disc(center: Vector3, r: float, c: Color, rough := 0.95) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	mi.mesh = Models.cyl(r, r, 0.04, 32)
-	mi.material_override = Models.mat(c, 0.0, rough)
-	mi.position = center
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
-	return mi
-
-## A flat strip from a to b with round ends (lanes, river).
-func _strip(a: Vector3, bb: Vector3, width: float, y: float, c: Color, rough := 0.95) -> void:
-	var mid := (a + bb) * 0.5
-	var d := bb - a
-	var box := _flat_box(Vector3(mid.x, y, mid.z), Vector3(width, 0.04, d.length()), atan2(d.x, d.z), c)
-	box.material_override = Models.mat(c, 0.0, rough)
-	_flat_disc(Vector3(a.x, y, a.z), width * 0.5, c, rough)
-	_flat_disc(Vector3(bb.x, y, bb.z), width * 0.5, c, rough)
-
-func _build_map() -> void:
-	var lim := MapData.MAP_LIMIT
-	var cr := MapData.CORNER_R
-	# dark forest floor outside, rounded grass play area inside
-	var ground := MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(260, 260)
-	ground.mesh = pm
-	ground.material_override = Models.mat(Color(0.08, 0.15, 0.07), 0.0, 1.0)
-	add_child(ground)
-	var grass := Color(0.16, 0.3, 0.13)
-	_flat_box(Vector3(0, 0.005, 0), Vector3(lim * 2.0 + 6.0, 0.02, (lim - cr) * 2.0), 0.0, grass)
-	_flat_box(Vector3(0, 0.005, 0), Vector3((lim - cr) * 2.0, 0.02, lim * 2.0 + 6.0), 0.0, grass)
-	for sx in [-1, 1]:
-		for sz in [-1, 1]:
-			_flat_disc(Vector3(sx * (lim - cr), 0.005, sz * (lim - cr)), cr + 3.0, grass, 1.0)
-	# river along the diagonal z = x, between the two lane bends, with sandy banks
-	var r0 := Vector3(-55, 0, -55)
-	var r1 := Vector3(55, 0, 55)
-	_strip(r0, r1, 17.0, 0.015, Color(0.3, 0.27, 0.18))
-	_strip(r0, r1, 12.5, 0.02, Color(0.11, 0.25, 0.32), 0.15)
-	_strip(r0, r1, 6.0, 0.025, Color(0.14, 0.32, 0.4), 0.1)
-	for i in 26:
-		var tpos := r0.lerp(r1, randf())
-		var side := Vector3(1, 0, -1).normalized() * randf_range(-5.5, 5.5)
-		var lily := _flat_disc(tpos + side + Vector3(0, 0.035, 0), randf_range(0.4, 0.9), Color(0.2, 0.42, 0.18))
-		lily.scale.y = 0.5
-	for i in 30:
-		var bpos := r0.lerp(r1, randf())
-		var bank := Vector3(1, 0, -1).normalized() * (7.5 + randf() * 1.5) * (1.0 if randf() < 0.5 else -1.0)
-		var rk := MeshInstance3D.new()
-		rk.mesh = Models.sphere(randf_range(0.35, 0.8), 7)
-		rk.material_override = Models.mat(Color(0.4, 0.38, 0.34), 0.0, 1.0)
-		rk.position = bpos + bank + Vector3(0, 0.1, 0)
-		rk.scale = Vector3(1.0, 0.55, 1.0)
-		add_child(rk)
-	# lanes (rounded joints)
-	for lane in MapData.LANES:
-		var pts: Array = MapData.LANES[lane]
-		for i in range(pts.size() - 1):
-			_strip(pts[i], pts[i + 1], 12.0, 0.035, Color(0.36, 0.3, 0.2))
-		for i in range(pts.size() - 1):
-			_strip(pts[i], pts[i + 1], 8.0, 0.04, Color(0.42, 0.35, 0.24))
-	# bases
-	for t in [0, 1]:
-		var cp := MapData.core_pos(t)
-		var plat := MeshInstance3D.new()
-		plat.mesh = Models.cyl(16, 16, 0.1, 40)
-		plat.material_override = Models.mat(Color(0.33, 0.33, 0.35), 0.0, 0.9)
-		plat.position = Vector3(cp.x, 0.05, cp.z)
-		add_child(plat)
-		var fp := MapData.fountain_pos(t)
-		var f := MeshInstance3D.new()
-		f.mesh = Models.cyl(MapData.FOUNTAIN_RADIUS, MapData.FOUNTAIN_RADIUS, 0.12, 40)
-		f.material_override = Models.mat(Global.team_color(t).darkened(0.35), 0.3, 0.6)
-		f.position = Vector3(fp.x, 0.08, fp.z)
-		add_child(f)
-		var pool := MeshInstance3D.new()
-		pool.mesh = Models.cyl(3.5, 4.0, 0.8, 24)
-		pool.material_override = Models.mat(Global.team_color(t).lightened(0.3), 1.2)
-		pool.position = Vector3(fp.x, 0.4, fp.z)
-		add_child(pool)
-	# walls
-	var rock := Color(0.42, 0.4, 0.37)
-	var tree_tf: Array = []
-	for w in MapData.all_walls():
-		var cx: float = w[0]
-		var cz: float = w[1]
-		var sx: float = w[2]
-		var sz: float = w[3]
-		# rounded rock wall: a row of overlapping boulders along the long side
-		var long_x := sx >= sz
-		var length := maxf(sx, sz)
-		var thick := minf(sx, sz)
-		var k := maxi(1, int(ceil(length / thick)))
-		for j in k:
-			var off := -length * 0.5 + thick * 0.5 + (length - thick) * (float(j) / maxf(1.0, k - 1.0) if k > 1 else 0.5)
-			var bp := Vector3(cx + (off if long_x else 0.0), 0, cz + (0.0 if long_x else off))
-			var rh := randf_range(2.4, 3.4)
-			var mi := MeshInstance3D.new()
-			mi.mesh = Models.cyl(thick * 0.5, thick * 0.62, rh, 9)
-			mi.material_override = Models.mat(rock.lerp(Color(0.33, 0.31, 0.28), randf()), 0.0, 1.0)
-			mi.position = bp + Vector3(0, rh * 0.5, 0)
-			mi.rotation.y = randf() * TAU
-			add_child(mi)
-			var cap := MeshInstance3D.new()
-			cap.mesh = Models.sphere(thick * 0.5, 9)
-			cap.material_override = mi.material_override
-			cap.position = bp + Vector3(0, rh, 0)
-			cap.scale = Vector3(1, 0.45, 1)
-			add_child(cap)
-		nav.block_rect(cx, cz, sx, sz)
-		# trees on top of the wall
-		var nx := maxi(1, int(sx / 3.0))
-		var nz := maxi(1, int(sz / 3.0))
-		for ix in nx:
-			for iz in nz:
-				var px := cx - sx * 0.5 + (ix + 0.5) * sx / nx + randf_range(-0.4, 0.4)
-				var pz := cz - sz * 0.5 + (iz + 0.5) * sz / nz + randf_range(-0.4, 0.4)
-				tree_tf.append(Vector4(px, 2.6, pz, randf_range(0.6, 0.95)))
-	nav.block_outside()
-	# forest around the rounded edge of the map
-	var x := -110.0
-	while x <= 110.0:
-		var z := -110.0
-		while z <= 110.0:
-			var tx := x + randf_range(-1.5, 1.5)
-			var tz := z + randf_range(-1.5, 1.5)
-			if not MapData.inside(tx, tz, -3.5):
-				tree_tf.append(Vector4(tx, 0.0, tz, randf_range(0.9, 1.6)))
-			z += 5.5
-		x += 5.5
-	_build_trees(tree_tf)
-
-func _build_trees(list: Array) -> void:
-	var trunk_mm := MultiMesh.new()
-	trunk_mm.transform_format = MultiMesh.TRANSFORM_3D
-	trunk_mm.mesh = Models.cyl(0.35, 0.45, 2.0, 6)
-	trunk_mm.instance_count = list.size()
-	var leaf_mm := MultiMesh.new()
-	leaf_mm.transform_format = MultiMesh.TRANSFORM_3D
-	leaf_mm.mesh = Models.cyl(0.0, 2.2, 4.5, 7)
-	leaf_mm.instance_count = list.size()
-	for i in list.size():
-		var v: Vector4 = list[i]
-		var s := v.w
-		var bs := Basis().scaled(Vector3(s, s, s))
-		trunk_mm.set_instance_transform(i, Transform3D(bs, Vector3(v.x, v.y + 1.0 * s, v.z)))
-		leaf_mm.set_instance_transform(i, Transform3D(bs, Vector3(v.x, v.y + 4.0 * s, v.z)))
-	var t1 := MultiMeshInstance3D.new()
-	t1.multimesh = trunk_mm
-	t1.material_override = Models.mat(Color(0.4, 0.28, 0.18))
-	add_child(t1)
-	var t2 := MultiMeshInstance3D.new()
-	t2.multimesh = leaf_mm
-	t2.material_override = Models.mat(Color(0.16, 0.36, 0.18))
-	add_child(t2)
 
 func _prepare_lanes() -> void:
 	for lane in MapData.LANES:
@@ -372,6 +196,8 @@ func _process(delta: float) -> void:
 			p.queue_free()
 	_separate()
 	_fountains(delta)
+	if world and world.motes and camera_rig:
+		world.motes.global_position = Vector3(camera_rig.focus.x, 1.5, camera_rig.focus.z)
 	vision_t -= delta
 	if vision_t <= 0.0:
 		vision_t = 0.1
@@ -719,7 +545,8 @@ func spawn_skillshot(src, from: Vector3, dir: Vector3, speed: float, rng: float,
 	p.pierce = pierce
 	p.heroes_first = heroes_first
 	p.on_hit = cb
-	p.make_mesh(color, maxf(0.35, width * 0.45))
+	var st: String = src.pdata["style"] if src.kind == "hero" else ""
+	p.make_mesh(color, maxf(0.35, width * 0.45), st, dir)
 	add_child(p)
 	p.position = from + Vector3(0, 1.3, 0)
 	projectiles.append(p)
@@ -846,6 +673,7 @@ func on_unit_killed(victim, killer) -> void:
 				hud.announce("You have been slain!  Respawning in %d" % int(ceil(victim.respawn_t)), Color(1, 0.35, 0.35), 2.5)
 			elif kh == player:
 				hud.announce("You slew %s!" % victim.display_name, Color(1, 0.85, 0.3), 2.0)
+				Global.sound("kill", null, -2.0, 0.0)
 			fx.burst(victim.position + Vector3(0, 1.2, 0), Global.team_color(victim.team), 2.0)
 		"tower":
 			team_towers[1 - victim.team] += 1
@@ -876,20 +704,28 @@ func announce_all(text: String, c: Color) -> void:
 
 func _remove_unit(u) -> void:
 	units.erase(u)
-	fx.burst(u.position + Vector3(0, 1.0, 0), Color(0.9, 0.9, 0.9), 0.8)
+	var c: Color = Global.team_color(u.team).lightened(0.4) if u.team != Global.NEUTRAL else Color(1.0, 0.85, 0.5)
+	if u.visible:
+		fx.sparks(u.position + Vector3(0, 1.0, 0), c, 12, 6.0, 0.55, 0.24)
+		fx.burst(u.position + Vector3(0, 1.0, 0), c, 0.6)
 	u.queue_free()
 
 func _destroy_structure(s) -> void:
 	units.erase(s)
-	fx.blast(s.flat_pos(), 5.0, Global.team_color(s.team))
+	var tc := Global.team_color(s.team)
+	fx.blast(s.flat_pos(), 7.0, tc)
+	fx.shockwave(s.flat_pos(), 14.0, tc.lightened(0.3), 0.9)
+	fx.sparks(s.flat_pos() + Vector3(0, 6.0, 0), tc.lightened(0.4), 50, 12.0, 1.2, 0.45)
+	Global.sound("tower_fall", s.flat_pos(), 2.0, 0.03)
+	if camera_rig and camera_rig.focus.distance_to(s.flat_pos()) < 45.0:
+		camera_rig.shake(0.6, 0.5)
 	if s.model:
 		s.model.queue_free()
 		s.model = null
-	var rubble := Node3D.new()
-	for i in 6:
-		Models.part(rubble, Models.box(Vector3(1.2, 0.8, 1.0) * randf_range(0.6, 1.4)), Color(0.45, 0.43, 0.4),
-			Vector3(randf_range(-2, 2), 0.4, randf_range(-2, 2)), Vector3(randf() * 40, randf() * 90, randf() * 40))
-	s.add_child(rubble)
+	var lp = s.get_node_or_null("LightPool")
+	if lp:
+		lp.queue_free()
+	s.add_child(Models.rubble(s.team))
 
 func _end_game(win_team: int) -> void:
 	if game_over:
@@ -903,6 +739,7 @@ func _end_game(win_team: int) -> void:
 	camera_rig.snap_to(cores[1 - win_team].flat_pos())
 	fx.blast(cores[1 - win_team].flat_pos(), 12.0, Color(1, 1, 1))
 	hud.show_end(win_team == player.team)
+	Global.sound("victory" if win_team == player.team else "defeat", null, 0.0, 0.0)
 	if Global.autotest:
 		print("[autotest] GAME OVER at %s - winner %s - kills %d:%d - towers %d:%d" % [_clock(), Global.team_name(win_team), team_kills[0], team_kills[1], team_towers[0], team_towers[1]])
 		_print_heroes()

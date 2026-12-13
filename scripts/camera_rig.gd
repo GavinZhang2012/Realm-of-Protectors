@@ -26,12 +26,26 @@ func snap_to(p: Vector3) -> void:
 	focus = Vector3(p.x, 0, p.z)
 	_apply()
 
+var shake_t: float = 0.0
+var shake_amp: float = 0.0
+
+func shake(amount: float, dur := 0.4) -> void:
+	shake_amp = maxf(shake_amp, amount)
+	shake_t = maxf(shake_t, dur)
+
 func _apply() -> void:
-	cam.position = focus + OFFSET * zoom
-	cam.look_at(focus, Vector3.UP)
+	var off := Vector3.ZERO
+	if shake_t > 0.0:
+		off = Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * shake_amp * minf(1.0, shake_t * 3.0)
+	cam.position = focus + OFFSET * zoom + off
+	cam.look_at(focus + off * 0.5, Vector3.UP)
 
 func _process(delta: float) -> void:
 	var rd := delta / maxf(0.01, Engine.time_scale)   # pan at real-time speed
+	if shake_t > 0.0:
+		shake_t -= rd
+		if shake_t <= 0.0:
+			shake_amp = 0.0
 	if peek != null:
 		# minimap peek: look at that spot only while the mouse button is held
 		focus = peek

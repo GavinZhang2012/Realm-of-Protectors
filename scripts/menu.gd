@@ -1,5 +1,6 @@
 extends Control
 ## Main menu: title screen -> pick role -> pick Protector -> difficulty -> start.
+## Behind the menu a slowly orbiting camera shows the Azure base, built with the real world builder.
 
 var screen_root: Control
 var role_buttons: Dictionary = {}
@@ -7,6 +8,18 @@ var protector_box: HBoxContainer
 var detail_label: RichTextLabel
 var selected_role: String = ""
 var selected_protector: String = ""
+var backdrop: Node3D
+var cam: Camera3D
+var orbit: float = 0.6
+var shade: ColorRect
+var ability_row: HBoxContainer
+
+## Paints one vector icon (scripts/visuals/icons.gd).
+class IconView extends Control:
+	var key := ""
+	var bg := Color(0, 0, 0, 0)
+	func _draw() -> void:
+		Icons.draw_icon(self, key, Rect2(Vector2.ZERO, size), bg)
 
 func _ready() -> void:
 	get_tree().paused = false
@@ -15,18 +28,66 @@ func _ready() -> void:
 		Global.start_now = false
 		_start.call_deferred()
 		return
-	var bg := ColorRect.new()
-	bg.color = Color(0.06, 0.08, 0.12)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(bg)
+	theme = UITheme.get_theme()
+	_build_backdrop()
+	shade = ColorRect.new()
+	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	shade.color = Color(0.02, 0.03, 0.06, 0.25)
+	add_child(shade)
 	_main_screen()
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--menushot="):
-			_setup_screen()
-			await get_tree().create_timer(1.0).timeout
+			if not "--title" in OS.get_cmdline_user_args():
+				_setup_screen()
+			await get_tree().create_timer(1.5).timeout
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png(a.substr(11))
 			get_tree().quit()
+
+# ------------------------------------------------------------------ 3D backdrop
+func _build_backdrop() -> void:
+	backdrop = Node3D.new()
+	add_child(backdrop)
+	var wb := WorldBuilder.new()
+	wb.build(backdrop, null, Global.quality)
+	WorldBuilder.add_vignette(self, 0.55)
+	for t in [0, 1]:
+		var core := Models.core(t)
+		core.position = MapData.core_pos(t)
+		backdrop.add_child(core)
+		Props.spin(core.get_node("Crystal"), 9.0, 0.3, 1.8)
+		for td in MapData.TOWERS_B:
+			var tw := Models.tower(t)
+			tw.position = MapData.for_team(td["pos"], t)
+			backdrop.add_child(tw)
+			Props.spin(tw.get_node("Crystal"), 5.0, 0.25, 1.5)
+	# a few Protectors standing guard by the Azure core
+	var ids: Array = Protectors.LIST.keys()
+	for i in 4:
+		var pd: Dictionary = Protectors.LIST[ids[(i * 2) % ids.size()]]
+		var h := Models.hero(pd, 0)
+		var a := -0.6 + i * 0.45
+		h.position = MapData.core_pos(0) + Vector3(cos(a), 0, -sin(a)) * 9.0 + Vector3(4, 0, -4)
+		h.scale = Vector3.ONE * 1.35
+		h.rotation.y = PI * 0.75 + randf_range(-0.3, 0.3)
+		backdrop.add_child(h)
+	cam = Camera3D.new()
+	cam.fov = 50.0
+	cam.far = 400.0
+	backdrop.add_child(cam)
+	cam.current = true
+	_place_camera()
+
+func _place_camera() -> void:
+	var c := MapData.core_pos(0) + Vector3(6, 0, -6)
+	cam.position = c + Vector3(cos(orbit) * 28.0, 21.0, sin(orbit) * 28.0)
+	cam.look_at(c + Vector3(0, 3.0, 0), Vector3.UP)
+
+func _process(delta: float) -> void:
+	if cam:
+		orbit += delta * 0.05
+		_place_camera()
 
 func _clear() -> void:
 	if screen_root:
@@ -37,11 +98,21 @@ func _clear() -> void:
 		screen_root.add_theme_constant_override("margin_" + side, 40)
 	add_child(screen_root)
 
+## Dark rounded glass panel that holds a screen's content.
+func _panel(child: Control) -> PanelContainer:
+	var p := PanelContainer.new()
+	var sb := UITheme.panel_style(28)
+	sb.bg_color.a = 0.82
+	p.add_theme_stylebox_override("panel", sb)
+	p.add_child(child)
+	return p
+
 func _btn(text: String, size := Vector2(320, 56), font_size := 22) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.custom_minimum_size = size
 	b.add_theme_font_size_override("font_size", font_size)
+	b.pressed.connect(func(): Global.sound("click", null, 0.0, 0.0))
 	return b
 
 func _label(text: String, size: int, c := Color(1, 1, 1)) -> Label:
@@ -52,37 +123,45 @@ func _label(text: String, size: int, c := Color(1, 1, 1)) -> Label:
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	return l
 
+## Section heading in the title font.
+func _heading(text: String, size: int) -> Label:
+	var l := UITheme.title(text, size, UITheme.GOLD_BRIGHT)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return l
+
 # ------------------------------------------------------------------ title screen
 func _main_screen() -> void:
 	_clear()
+	shade.color = Color(0.02, 0.03, 0.06, 0.2)
 	var v := VBoxContainer.new()
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_theme_constant_override("separation", 18)
 	screen_root.add_child(v)
-	v.add_child(_label("REALM OF PROTECTORS", 64, Color(1, 0.85, 0.45)))
-	v.add_child(_label("A 3D MOBA  -  4 vs 4  -  three lanes and a jungle", 20, Color(0.8, 0.85, 0.95)))
+	v.add_child(_heading("REALM OF PROTECTORS", 76))
+	v.add_child(_label("A 3D MOBA  -  4 vs 4  -  three lanes and a jungle", 20, Color(0.86, 0.9, 1.0)))
 	var spacer := Control.new()
 	spacer.custom_minimum_size = Vector2(0, 30)
 	v.add_child(spacer)
-	var play := _btn("Play  -  Single Player vs Bots")
+	var play := _btn("Play  -  Single Player vs Bots", Vector2(380, 60), 24)
 	play.pressed.connect(_setup_screen)
-	var how := _btn("How to Play")
+	var how := _btn("How to Play", Vector2(380, 54))
 	how.pressed.connect(_howto_screen)
-	var quit := _btn("Quit")
+	var quit := _btn("Quit", Vector2(380, 54))
 	quit.pressed.connect(func(): get_tree().quit())
 	for b in [play, how, quit]:
 		var c := CenterContainer.new()
 		c.add_child(b)
 		v.add_child(c)
-	v.add_child(_label("Ranked and multiplayer modes are planned for later versions.", 14, Color(0.55, 0.6, 0.7)))
+	v.add_child(_label("Ranked and multiplayer modes are planned for later versions.", 14, Color(0.75, 0.8, 0.9)))
 
 # ------------------------------------------------------------------ how to play
 func _howto_screen() -> void:
 	_clear()
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 12)
-	screen_root.add_child(v)
-	v.add_child(_label("How to Play", 40, Color(1, 0.85, 0.45)))
+	shade.color = Color(0.02, 0.03, 0.06, 0.45)
+	screen_root.add_child(_panel(v))
+	v.add_child(_heading("How to Play", 44))
 	var t := RichTextLabel.new()
 	t.bbcode_enabled = true
 	t.fit_content = false
@@ -123,8 +202,9 @@ func _setup_screen() -> void:
 	_clear()
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 14)
-	screen_root.add_child(v)
-	v.add_child(_label("1. Choose your role", 30, Color(1, 0.85, 0.45)))
+	shade.color = Color(0.02, 0.03, 0.06, 0.45)
+	screen_root.add_child(_panel(v))
+	v.add_child(_heading("1. Choose your role", 32))
 	var roles := HBoxContainer.new()
 	roles.alignment = BoxContainer.ALIGNMENT_CENTER
 	roles.add_theme_constant_override("separation", 14)
@@ -139,12 +219,16 @@ func _setup_screen() -> void:
 		b.pressed.connect(func(): _pick_role(rr))
 		roles.add_child(b)
 		role_buttons[r] = b
-	v.add_child(_label("2. Choose your Protector", 30, Color(1, 0.85, 0.45)))
+	v.add_child(_heading("2. Choose your Protector", 32))
 	protector_box = HBoxContainer.new()
 	protector_box.alignment = BoxContainer.ALIGNMENT_CENTER
 	protector_box.add_theme_constant_override("separation", 20)
 	protector_box.custom_minimum_size = Vector2(0, 90)
 	v.add_child(protector_box)
+	ability_row = HBoxContainer.new()
+	ability_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	ability_row.add_theme_constant_override("separation", 26)
+	v.add_child(ability_row)
 	detail_label = RichTextLabel.new()
 	detail_label.bbcode_enabled = true
 	detail_label.custom_minimum_size = Vector2(0, 230)
@@ -176,11 +260,35 @@ func _setup_screen() -> void:
 	ab.button_pressed = Global.auto_buy
 	ab.toggled.connect(func(on): Global.auto_buy = on)
 	opts.add_child(ab)
-	var sh := CheckBox.new()
-	sh.text = "Shadows (turn off on slow PCs)"
-	sh.button_pressed = Global.shadows
-	sh.toggled.connect(func(on): Global.shadows = on)
-	opts.add_child(sh)
+	var ql := Label.new()
+	ql.text = "Graphics:"
+	ql.add_theme_font_size_override("font_size", 18)
+	opts.add_child(ql)
+	var qual := OptionButton.new()
+	for i in Global.QUALITY_NAMES.size():
+		qual.add_item(Global.QUALITY_NAMES[i], i)
+	qual.selected = Global.quality
+	qual.custom_minimum_size = Vector2(200, 40)
+	qual.tooltip_text = "Low is fastest on slow PCs. High adds shadows, glow, grass and particles."
+	qual.item_selected.connect(func(i): Global.set_quality(i))
+	opts.add_child(qual)
+	var sl := Label.new()
+	sl.text = "Sound:"
+	sl.add_theme_font_size_override("font_size", 18)
+	opts.add_child(sl)
+	var vol := HSlider.new()
+	vol.min_value = 0.0
+	vol.max_value = 1.0
+	vol.step = 0.05
+	vol.value = Global.sfx.volume if Global.sfx else 0.8
+	vol.custom_minimum_size = Vector2(140, 30)
+	vol.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	vol.value_changed.connect(func(x):
+		if Global.sfx:
+			Global.sfx.volume = x
+	)
+	vol.drag_ended.connect(func(_c): Global.sound("hit", null, 0.0, 0.0))
+	opts.add_child(vol)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 20)
@@ -225,6 +333,23 @@ func _pick_protector(id: String) -> void:
 		var a: Dictionary = pd["abilities"][i]
 		txt += "[color=#ffd27f][b]%s - %s[/b][/color]: %s\n" % [keys[i], a["name"], a["desc"]]
 	detail_label.text = txt
+	# ability icons with names
+	for c in ability_row.get_children():
+		c.queue_free()
+	for i in 4:
+		var a2: Dictionary = pd["abilities"][i]
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 4)
+		var iv := IconView.new()
+		iv.key = "ab:" + str(a2["name"])
+		iv.bg = pd["accent"].darkened(0.25)
+		iv.custom_minimum_size = Vector2(64, 64)
+		iv.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		iv.tooltip_text = "%s: %s" % [a2["name"], a2["desc"]]
+		col.add_child(iv)
+		var nl := _label("%s  %s" % [keys[i].substr(0, 1), a2["name"]], 14, Color(1, 0.88, 0.55))
+		col.add_child(nl)
+		ability_row.add_child(col)
 
 func _start() -> void:
 	if selected_role != "":

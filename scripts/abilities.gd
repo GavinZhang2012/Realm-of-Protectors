@@ -55,14 +55,26 @@ static func cast(h, slot: int, aim: Vector3, tgt) -> bool:
 	var point: Vector3 = origin + dir * reach
 	var col: Color = h.pdata["accent"]
 	var t: String = a["type"]
+	var style: String = h.pdata["style"]
 	match t:
 		"projectile":
 			var cb := func(u): hit(h, a, rank, u)
+			g.fx.muzzle(origin + dir * 1.2 + Vector3(0, 1.3, 0), dir, col)
+			Global.sound({"archer": "arrow", "gunner": "gun"}.get(style, "magic"), origin)
 			g.spawn_skillshot(h, origin, dir, float(a["speed"]), rng, float(a["width"]), bool(a.get("pierce", false)), col, cb, bool(a.get("heroes_first", false)))
 		"aoe_target":
 			aoe(h, a, rank, point, col)
 		"aoe_self":
 			aoe(h, a, rank, origin, col)
+			if style == "beast" or style == "fighter":
+				Global.sound("roar", origin)
+				for k in 3:
+					g.schedule(k * 0.12, func(): g.fx.shockwave(origin, float(a["radius"]) * (0.6 + k * 0.25), col, 0.5))
+			else:
+				Global.sound("quake", origin)
+				g.fx.cracks(origin, float(a["radius"]))
+				g.fx.dust(origin, float(a["radius"]))
+				_shake(g, origin, 0.45)
 		"cone":
 			var half := float(a["angle"]) * 0.5
 			for u in g.enemies_in_radius(origin, rng, h.team):
@@ -70,6 +82,15 @@ static func cast(h, slot: int, aim: Vector3, tgt) -> bool:
 				if v.length() < 1.0 or rad_to_deg(dir.angle_to(v.normalized())) <= half:
 					hit(h, a, rank, u)
 			g.fx.fan(origin, dir, rng, float(a["angle"]), col, 0.35)
+			if style == "gunner":
+				Global.sound("gun", origin, 2.0)
+				g.fx.muzzle(origin + dir * 1.2 + Vector3(0, 1.3, 0), dir, Color(1, 0.75, 0.35))
+				for k in 7:
+					var sd: Vector3 = dir.rotated(Vector3.UP, deg_to_rad(randf_range(-0.5, 0.5) * float(a["angle"])))
+					g.fx.sparks(origin + sd * rng * randf_range(0.5, 0.95) + Vector3(0, 1.2, 0), Color(1, 0.8, 0.4), 4, 4.0, 0.25, 0.18, false)
+			else:
+				Global.sound("slash", origin)
+				g.fx.swoosh(origin + Vector3(0, 1.2, 0), dir, rng * 0.9, col.lightened(0.3), float(a["angle"]) + 40.0, 0.25, 0.0, 0.6)
 		"dash":
 			var dest: Vector3 = g.nav.last_free_along(origin, origin + dir * float(a["dist"]))
 			var hcb = null
@@ -77,15 +98,30 @@ static func cast(h, slot: int, aim: Vector3, tgt) -> bool:
 				hcb = func(u): hit(h, a, rank, u)
 			h.start_dash(dest, 30.0, 0.0, hcb, float(a.get("hit_radius", 1.8)), bool(a.get("stop_on_hero", false)), null)
 			g.fx.trail(origin, dest, col)
+			g.fx.afterimages(h, col, 6, 0.04)
+			g.fx.dust(origin, 1.2, Color(0.55, 0.48, 0.38), 12)
+			Global.sound("dash", origin)
 		"blink":
 			var dist := minf(to.length(), float(a["dist"]))
 			var dest2: Vector3 = g.nav.blink_target(origin, origin + dir * maxf(dist, 2.0))
 			g.fx.burst(origin + Vector3(0, 1, 0), col, 1.3)
+			g.fx.pillar(origin, 0.9, col, 6.0, 0.4)
+			Global.sound("blink", origin)
 			h.teleport(dest2)
 			g.fx.burst(dest2 + Vector3(0, 1, 0), col, 1.3)
+			g.fx.pillar(dest2, 0.9, col, 6.0, 0.4)
+			g.fx.sparks(dest2 + Vector3(0, 1, 0), col, 16, 5.0, 0.5, 0.2, false)
 		"leap":
 			var land: Vector3 = g.nav.nearest_free(point)
-			var ecb := func(): aoe(h, a, rank, h.flat_pos(), col)
+			var ecb := func():
+				aoe(h, a, rank, h.flat_pos(), col)
+				g.fx.cracks(h.flat_pos(), float(a["radius"]))
+				g.fx.dust(h.flat_pos(), float(a["radius"]))
+				Global.sound("quake", h.flat_pos())
+				_shake(g, h.flat_pos(), 0.8)
+			Global.sound("dash", origin)
+			g.fx.dust(origin, 1.5, Color(0.55, 0.48, 0.38), 14)
+			g.fx.afterimages(h, col, 6, 0.06)
 			g.fx.telegraph(land, float(a["radius"]), col, land.distance_to(origin) / 26.0)
 			h.start_dash(land, 26.0, float(a.get("arc", 4.0)), null, 0.0, false, ecb)
 		"target", "target_dash":
@@ -100,6 +136,8 @@ static func cast(h, slot: int, aim: Vector3, tgt) -> bool:
 			if t == "target":
 				hit(h, a, rank, victim)
 				g.fx.slash(victim.flat_pos(), col)
+				g.fx.blast(victim.flat_pos(), 2.5, col, false)
+				_shake(g, victim.flat_pos(), 0.5)
 			else:
 				var vp: Vector3 = victim.flat_pos()
 				var away: Vector3 = (origin - vp)
@@ -112,15 +150,24 @@ static func cast(h, slot: int, aim: Vector3, tgt) -> bool:
 					if is_instance_valid(v2) and not v2.dead:
 						h.target = v2
 				h.start_dash(g.nav.nearest_free(stop), 34.0, 1.0, null, 0.0, false, ecb2)
+			g.fx.afterimages(h, col, 5, 0.04)
+			Global.sound("dash", origin)
 		"buff":
 			pass
 	# effects on self that any ability can carry
 	if a.has("buff"):
 		h.add_buff(a["name"], resolve_stats(a["buff"], rank), float(a.get("duration", 3.0)))
+		if t == "buff":
+			g.fx.aura(h, col, float(a.get("duration", 3.0)))
+			Global.sound("roar" if a["name"] == "Battle Cry" else "buff", origin)
 	if a.has("shield"):
 		var amt: float = float(val(a, "shield", rank)) + float(a.get("shield_ap", 0.0)) * h.get_ap() + float(a.get("shield_hp", 0.0)) * h.max_hp
 		h.add_shield(amt, float(a.get("duration", 3.0)))
 		g.fx.ring(h.flat_pos(), 1.5, col, 0.5)
+		g.fx.bubble(h, col, float(a.get("duration", 3.0)))
+		Global.sound("shield", origin)
+	if a.has("empower") and t != "dash":
+		Global.sound("buff", origin)
 	if a.has("empower"):
 		h.empower_dmg = float(val(a, "empower", rank)) + float(a.get("empower_ad", 0.0)) * h.get_ad()
 		h.empower_t = 5.0
@@ -136,6 +183,13 @@ static func aoe(h, a: Dictionary, rank: int, pos: Vector3, col: Color) -> void:
 	if ticks > 0:
 		var dur := float(a.get("dot_time", 2.0))
 		g.fx.zone(pos, r, col, dur)
+		if h.pdata["style"] == "archer":
+			g.fx.rain(pos, r, col, dur)
+			for k in 5:
+				g.schedule(k * dur / 5.0, func(): Global.sound("arrow", pos, -2.0, 0.15))
+		else:
+			Global.sound("fire", pos)
+			g.schedule(dur * 0.5, func(): Global.sound("fire", pos, -2.0))
 		for i in ticks:
 			var tick_fn := func():
 				if not is_instance_valid(h):
@@ -145,14 +199,30 @@ static func aoe(h, a: Dictionary, rank: int, pos: Vector3, col: Color) -> void:
 			g.schedule(dur * (i + 0.5) / ticks, tick_fn)
 	elif delay > 0.0:
 		g.fx.telegraph(pos, r, col, delay)
+		var rooting := a.has("root")
+		if not rooting:
+			g.fx.meteor(pos, col, delay, 0.5 + r * 0.12)
+		else:
+			Global.sound("cast", h.flat_pos())
 		var fn := func():
 			if not is_instance_valid(h):
 				return
 			for u in g.enemies_in_radius(pos, r, h.team):
 				hit(h, a, rank, u)
-			g.fx.blast(pos, r, col)
+			if rooting:
+				g.fx.spikes(pos, r, col)
+			else:
+				g.fx.blast(pos, r, col)
+				g.fx.pillar(pos, r * 0.35, col, 10.0, 0.45)
+				g.fx.cracks(pos, r * 0.8)
+				_shake(g, pos, 0.25 + r * 0.06)
 		g.schedule(delay, fn)
 	else:
 		for u in g.enemies_in_radius(pos, r, h.team):
 			hit(h, a, rank, u)
 		g.fx.blast(pos, r, col)
+
+## Shake the camera a little if the effect is near what the player is looking at.
+static func _shake(g, pos: Vector3, amount: float) -> void:
+	if g.camera_rig and g.camera_rig.focus.distance_to(pos) < 30.0:
+		g.camera_rig.shake(amount, 0.3)

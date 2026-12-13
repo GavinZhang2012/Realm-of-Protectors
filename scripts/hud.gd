@@ -29,8 +29,9 @@ const MM_WORLD := 81.0   # half-size of the world area shown on the minimap
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	font = ThemeDB.fallback_font
+	font = Global.ui_font if Global.ui_font != null else ThemeDB.fallback_font
 	overlay = Control.new()
+	overlay.theme = UITheme.get_theme()
 	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(overlay)
@@ -39,6 +40,8 @@ func _ready() -> void:
 	_build_pause()
 	if Global.autotest:
 		show_help = false
+	if "--open-shop" in OS.get_cmdline_user_args():
+		toggle_shop.call_deferred()
 
 func _process(delta: float) -> void:
 	var rd := delta / maxf(0.01, Engine.time_scale)
@@ -168,13 +171,55 @@ func _text(pos: Vector2, text: String, size: int, c: Color, align := HORIZONTAL_
 		overlay.draw_string_outline(font, pos, text, align, width, size, 4, Color(0, 0, 0, 0.85))
 	overlay.draw_string(font, pos, text, align, width, size, c)
 
-func _bar(r: Rect2, ratio: float, c: Color, bg := Color(0, 0, 0, 0.75)) -> void:
-	overlay.draw_rect(r.grow(1.0), bg)
-	overlay.draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(ratio, 0.0, 1.0), r.size.y)), c)
+var _sb_cache: Dictionary = {}
 
+func _sb(bg: Color, border: Color, radius: int, bw: int, shadow := 0) -> StyleBoxFlat:
+	var key := "%s%s%d%d%d" % [bg.to_html(), border.to_html(), radius, bw, shadow]
+	if not _sb_cache.has(key):
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = bg
+		sb.border_color = border
+		sb.set_border_width_all(bw)
+		sb.set_corner_radius_all(radius)
+		sb.anti_aliasing = true
+		if shadow > 0:
+			sb.shadow_color = Color(0, 0, 0, 0.45)
+			sb.shadow_size = shadow
+			sb.shadow_offset = Vector2(0, 2)
+		_sb_cache[key] = sb
+	return _sb_cache[key]
+
+## Rounded bar with a dark track and a glossy highlight on the top half.
+func _bar(r: Rect2, ratio: float, c: Color, bg := Color(0, 0, 0, 0.75)) -> void:
+	var rad := int(minf(r.size.y * 0.5, 5.0))
+	overlay.draw_style_box(_sb(bg, Color(0, 0, 0, 0.6), rad + 1, 1), r.grow(1.0))
+	var w := r.size.x * clampf(ratio, 0.0, 1.0)
+	if w < 1.0:
+		return
+	var fr := Rect2(r.position, Vector2(w, r.size.y))
+	overlay.draw_style_box(_sb(c, Color(0, 0, 0, 0), rad, 0), fr)
+	if r.size.y >= 5.0:
+		overlay.draw_style_box(_sb(Color(1, 1, 1, 0.22), Color(0, 0, 0, 0), rad, 0), Rect2(fr.position + Vector2(1, 1), Vector2(maxf(0.0, w - 2.0), r.size.y * 0.4)))
+
+## Clock-style cooldown shade: covers `frac` of the rect, sweeping clockwise from 12 o'clock.
+func _pie(r: Rect2, frac: float, c: Color) -> void:
+	if frac <= 0.0:
+		return
+	var ctr := r.get_center()
+	var rad := r.size.length() * 0.5
+	var pts := PackedVector2Array([ctr])
+	var n := maxi(2, int(32 * frac))
+	var start := -PI * 0.5 + TAU * (1.0 - frac)
+	for k in n + 1:
+		var a := start + TAU * frac * k / n
+		var q := ctr + Vector2(cos(a), sin(a)) * rad
+		pts.append(Vector2(clampf(q.x, r.position.x, r.end.x), clampf(q.y, r.position.y, r.end.y)))
+	overlay.draw_colored_polygon(pts, c)
+
+## Rounded panel with a soft drop shadow.
 func _box(r: Rect2, c: Color, border := Color(0.75, 0.65, 0.4, 0.9)) -> void:
-	overlay.draw_rect(r, c)
-	overlay.draw_rect(r, border, false, 2.0)
+	var bg := Color(c.r * 0.7 + 0.02, c.g * 0.7 + 0.03, c.b * 0.7 + 0.05, maxf(c.a, 0.86)) if c.a > 0.5 else c
+	overlay.draw_style_box(_sb(bg, border, 8, 2, 6), r)
 
 func _team_bar_color(u) -> Color:
 	if u.team == Global.NEUTRAL:
@@ -343,33 +388,15 @@ func _draw_announcements() -> void:
 
 func _draw_minimap() -> void:
 	var r := _mm_rect()
-	_box(r.grow(3), Color(0.05, 0.1, 0.05, 0.95))
-	# rounded play area
-	var lim := MapData.MAP_LIMIT
-	var cr := MapData.CORNER_R
-	var grass := Color(0.13, 0.24, 0.12)
-	var a0 := _to_mm(Vector3(-lim, 0, -(lim - cr)))
-	var a1 := _to_mm(Vector3(lim, 0, lim - cr))
-	overlay.draw_rect(Rect2(a0, a1 - a0), grass)
-	var b0 := _to_mm(Vector3(-(lim - cr), 0, -lim))
-	var b1 := _to_mm(Vector3(lim - cr, 0, lim))
-	overlay.draw_rect(Rect2(b0, b1 - b0), grass)
-	var crad: float = cr / (MM_WORLD * 2.0) * r.size.x
-	for sx in [-1, 1]:
-		for sz in [-1, 1]:
-			overlay.draw_circle(_to_mm(Vector3(sx * (lim - cr), 0, sz * (lim - cr))), crad, grass)
-	# river
-	overlay.draw_line(_to_mm(Vector3(-55, 0, -55)), _to_mm(Vector3(55, 0, 55)), Color(0.2, 0.4, 0.55), 9.0)
-	for lane in MapData.LANES:
-		var pts: Array = MapData.LANES[lane]
-		for i in range(pts.size() - 1):
-			overlay.draw_line(_to_mm(pts[i]), _to_mm(pts[i + 1]), Color(0.6, 0.52, 0.38), 6.0)
-	for w in MapData.all_walls():
-		var a := _to_mm(Vector3(w[0] - w[2] * 0.5, 0, w[1] - w[3] * 0.5))
-		var bb := _to_mm(Vector3(w[0] + w[2] * 0.5, 0, w[1] + w[3] * 0.5))
-		overlay.draw_rect(Rect2(a, bb - a), Color(0.3, 0.3, 0.28))
+	_box(r.grow(5), Color(0.05, 0.07, 0.06, 0.95))
+	if game.world != null and game.world.minimap_tex != null:
+		# painted from the same terrain data as the 3D ground
+		overlay.draw_texture_rect(game.world.minimap_tex, r, false)
+	else:
+		overlay.draw_rect(r, Color(0.13, 0.24, 0.12))
 	for t in [0, 1]:
-		overlay.draw_circle(_to_mm(MapData.fountain_pos(t)), 9, Global.team_color(t).darkened(0.4))
+		var fc := Global.team_color(t)
+		overlay.draw_circle(_to_mm(MapData.fountain_pos(t)), 9, Color(fc.r, fc.g, fc.b, 0.35))
 	for camp in game.camps:
 		if not camp["alive"].is_empty():
 			var big: bool = camp["type"] in ["drake", "colossus"]
@@ -441,17 +468,20 @@ func _draw_bottom() -> void:
 		var a: Dictionary = p.abilities[i]
 		var rank: int = p.ability_ranks[i]
 		var col: Color = p.pdata["accent"].darkened(0.35) if rank > 0 else Color(0.2, 0.2, 0.22)
-		_box(ar, col, Color(1, 0.9, 0.5) if flash_t[i] > 0.0 else Color(0.75, 0.65, 0.4))
-		if not (rank > 0 and p.ability_cd[i] > 0.0):
-			_text(Vector2(ar.position.x, ar.position.y + 40), _initials(a["name"]), 22, Color(1, 1, 1) if rank > 0 else Color(0.5, 0.5, 0.5), HORIZONTAL_ALIGNMENT_CENTER, ar.size.x)
-		_text(ar.position + Vector2(4, 15), SLOT_KEYS[i], 13, Color(1, 0.9, 0.6))
+		var ready: bool = rank > 0 and p.ability_cd[i] <= 0.0 and p.mana >= p.ability_mana(i)
+		_box(ar.grow(2.0), col, Color(1, 0.9, 0.5) if flash_t[i] > 0.0 else (Color(1.0, 0.85, 0.45) if ready else Color(0.55, 0.5, 0.38)))
+		Icons.draw_icon(overlay, "ab:" + str(a["name"]), ar.grow(-2.0), p.pdata["accent"].darkened(0.25), rank == 0)
 		if rank > 0 and p.ability_cd[i] > 0.0:
 			var a_cd := p.ability_cooldown(i, rank)
 			var frac := clampf(p.ability_cd[i] / maxf(0.1, a_cd), 0.0, 1.0)
-			overlay.draw_rect(Rect2(ar.position.x, ar.position.y + ar.size.y * (1.0 - frac), ar.size.x, ar.size.y * frac), Color(0, 0, 0, 0.65))
-			_text(Vector2(ar.position.x, ar.position.y + 42), "%d" % int(ceil(p.ability_cd[i])), 24, Color(1, 1, 1), HORIZONTAL_ALIGNMENT_CENTER, ar.size.x)
+			_pie(ar.grow(-2.0), frac, Color(0, 0, 0, 0.62))
+			_text(Vector2(ar.position.x, ar.position.y + 42), ("%d" % int(ceil(p.ability_cd[i]))) if p.ability_cd[i] >= 1.0 else ("%.1f" % p.ability_cd[i]), 24, Color(1, 1, 1), HORIZONTAL_ALIGNMENT_CENTER, ar.size.x)
 		elif rank > 0 and p.mana < p.ability_mana(i):
-			overlay.draw_rect(ar, Color(0.1, 0.2, 0.6, 0.5))
+			overlay.draw_style_box(_sb(Color(0.1, 0.2, 0.7, 0.5), Color(0, 0, 0, 0), 6, 0), ar.grow(-2.0))
+		elif ready and flash_t[i] > 0.0:
+			overlay.draw_style_box(_sb(Color(1, 1, 0.8, flash_t[i] * 2.0), Color(0, 0, 0, 0), 6, 0), ar.grow(-2.0))
+		overlay.draw_circle(ar.position + Vector2(9, 10), 9, Color(0.05, 0.05, 0.08, 0.85), true, -1.0, true)
+		_text(ar.position + Vector2(4.5, 15), SLOT_KEYS[i], 13, Color(1, 0.9, 0.6), HORIZONTAL_ALIGNMENT_CENTER, 9)
 		# rank pips
 		for k in p.max_rank(i):
 			var pip := Rect2(ar.position.x + 4 + k * 14.0, ar.end.y + 3, 11, 4)
@@ -465,13 +495,12 @@ func _draw_bottom() -> void:
 		var sr := _spell_rect(i)
 		var sp: String = p.spells[i]
 		var sc: Color = {"flash": Color(0.85, 0.75, 0.2), "heal": Color(0.3, 0.75, 0.35), "smite": Color(0.85, 0.5, 0.15)}[sp]
-		_box(sr, sc.darkened(0.3))
-		if p.spell_cd[i] <= 0.0:
-			_text(Vector2(sr.position.x, sr.position.y + 30), Hero.SPELLS[sp]["name"].substr(0, 5), 12, Color(1, 1, 1), HORIZONTAL_ALIGNMENT_CENTER, sr.size.x)
-		_text(sr.position + Vector2(3, 13), "D" if i == 0 else "F", 12, Color(1, 0.9, 0.6))
+		_box(sr.grow(2.0), sc.darkened(0.3))
+		Icons.draw_icon(overlay, "spell:" + sp, sr.grow(-2.0))
 		if p.spell_cd[i] > 0.0:
-			overlay.draw_rect(sr, Color(0, 0, 0, 0.6))
+			_pie(sr.grow(-2.0), clampf(p.spell_cd[i] / maxf(1.0, float(Hero.SPELLS[sp]["cd"])), 0.0, 1.0), Color(0, 0, 0, 0.62))
 			_text(Vector2(sr.position.x, sr.position.y + 30), str(int(ceil(p.spell_cd[i]))), 18, Color(1, 1, 1), HORIZONTAL_ALIGNMENT_CENTER, sr.size.x)
+		_text(sr.position + Vector2(3, 13), "D" if i == 0 else "F", 12, Color(1, 0.9, 0.6))
 		if sr.has_point(mp):
 			_tooltip(sr.position, Hero.SPELLS[sp]["name"], Hero.SPELLS[sp]["desc"] + "\nCooldown: %ds" % int(Hero.SPELLS[sp]["cd"]))
 	# hp / mana
@@ -491,8 +520,8 @@ func _draw_bottom() -> void:
 			var id: String = p.items[i]
 			var cat: String = Items.LIST[id]["cat"]
 			var cc: Color = {"attack": Color(0.6, 0.25, 0.2), "magic": Color(0.4, 0.25, 0.6), "defense": Color(0.25, 0.45, 0.3), "boots": Color(0.45, 0.4, 0.25)}[cat]
-			_box(ir, cc)
-			_text(Vector2(ir.position.x, ir.position.y + 29), _initials(Items.LIST[id]["name"]), 15, Color(1, 1, 1), HORIZONTAL_ALIGNMENT_CENTER, ir.size.x)
+			_box(ir.grow(1.0), cc)
+			Icons.draw_icon(overlay, "item:" + id, ir.grow(-2.0))
 			if ir.has_point(mp):
 				hover_item = i
 		else:
@@ -556,8 +585,8 @@ func _draw_next_item() -> void:
 		overlay.draw_rect(r.grow(3.0 + 3.0 * pulse), Color(1, 0.85, 0.25, 0.25 + 0.4 * pulse), false, 3.0)
 	_text(Vector2(r.position.x + 8, r.position.y + 16), "NEXT ITEM", 12, Color(1, 0.88, 0.5))
 	var ic := Rect2(r.position.x + 8, r.position.y + 24, 46, 46)
-	_box(ic, CAT_COLORS[it["cat"]])
-	_text(Vector2(ic.position.x, ic.position.y + 30), _initials(it["name"]), 16, Color(1, 1, 1), HORIZONTAL_ALIGNMENT_CENTER, ic.size.x)
+	_box(ic.grow(1.0), CAT_COLORS[it["cat"]])
+	Icons.draw_icon(overlay, "item:" + id, ic.grow(-2.0))
 	_text(Vector2(r.position.x + 60, r.position.y + 40), it["name"], 14, Color(1, 1, 1), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 64)
 	_text(Vector2(r.position.x + 60, r.position.y + 60), "%dg" % price, 14, Color(1, 0.85, 0.25))
 	_bar(Rect2(r.position.x + 8, r.position.y + 80, r.size.x - 16, 10), p.gold / maxf(1.0, price), Color(1, 0.8, 0.2) if ok else Color(0.7, 0.55, 0.2))
@@ -628,7 +657,7 @@ func _draw_help() -> void:
 		"5: buy the recommended next item",
 		"Tab: scores   Y: camera lock   Space: centre",
 		"Hold left-click on minimap: look there",
-		"Esc: pause    F1: hide this help",
+		"M: sound on/off    Esc: pause    F1: hide help",
 	]
 	# bottom-right, above the "Next item" card and clear of the kill feed
 	var bh := lines.size() * 17.0 + 10.0
@@ -690,6 +719,7 @@ func _build_shop() -> void:
 	shop_panel.add_theme_stylebox_override("panel", sb)
 	shop_panel.custom_minimum_size = Vector2(780, 520)
 	shop_panel.visible = false
+	shop_panel.theme = UITheme.get_theme()
 	add_child(shop_panel)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
@@ -727,7 +757,7 @@ func _build_shop() -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(scroll)
 	shop_grid = GridContainer.new()
-	shop_grid.columns = 4
+	shop_grid.columns = 3
 	shop_grid.add_theme_constant_override("h_separation", 8)
 	shop_grid.add_theme_constant_override("v_separation", 8)
 	scroll.add_child(shop_grid)
@@ -754,14 +784,41 @@ func _rebuild_shop_items() -> void:
 	for id in ids:
 		var it: Dictionary = Items.LIST[id]
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(178, 62)
+		b.custom_minimum_size = Vector2(240, 62)
 		b.text = "%s\n%dg" % [it["name"], p.price_of(id)]
 		b.tooltip_text = "%s (%dg)\n%s" % [it["name"], it["cost"], Items.stat_lines(id)]
 		b.set_meta("id", id)
+		_icon_button(b, "item:" + id, 50.0)
 		var iid: String = id
 		b.pressed.connect(func(): _try_buy(iid))
 		shop_grid.add_child(b)
 	_refresh_shop()
+
+## A small Control that paints one vector icon.
+class IconView extends Control:
+	var key := ""
+	func _draw() -> void:
+		Icons.draw_icon(self, key, Rect2(Vector2.ZERO, size))
+
+var _btn_styles: Dictionary = {}
+
+## Put an icon on the left of a button and indent its text.
+func _icon_button(b: Button, key: String, s: float) -> void:
+	var iv := IconView.new()
+	iv.key = key
+	iv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	iv.position = Vector2(6, 6)
+	iv.size = Vector2(s, s)
+	b.add_child(iv)
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	for st in ["normal", "hover", "pressed", "disabled"]:
+		var k := "%s_%d" % [st, int(s)]
+		if not _btn_styles.has(k):
+			var base := UITheme.get_theme().get_stylebox(st, "Button")
+			var d: StyleBox = base.duplicate() if base else StyleBoxFlat.new()
+			d.content_margin_left = s + 14.0
+			_btn_styles[k] = d
+		b.add_theme_stylebox_override(st, _btn_styles[k])
 
 func _try_buy(id: String) -> void:
 	var p: Hero = game.player
@@ -798,6 +855,8 @@ func _refresh_shop() -> void:
 			b2.text = "%s\n+%dg" % [Items.LIST[id2]["name"], int(Items.LIST[id2]["cost"] * 0.7)]
 			b2.custom_minimum_size = Vector2(120, 48)
 			b2.add_theme_font_size_override("font_size", 11)
+			b2.custom_minimum_size = Vector2(150, 48)
+			_icon_button(b2, "item:" + id2, 38.0)
 			var idx := i
 			var on_sell := func():
 				if game.player.sell(idx):
@@ -813,18 +872,13 @@ func _refresh_shop() -> void:
 
 # ================================================================== pause / end
 func _panel_style() -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.06, 0.07, 0.1, 0.96)
-	sb.border_color = Color(0.75, 0.65, 0.4)
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(8)
-	sb.set_content_margin_all(24)
-	return sb
+	return UITheme.panel_style(24)
 
 func _build_pause() -> void:
 	pause_panel = PanelContainer.new()
 	pause_panel.add_theme_stylebox_override("panel", _panel_style())
 	pause_panel.visible = false
+	pause_panel.theme = UITheme.get_theme()
 	add_child(pause_panel)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 12)
@@ -868,6 +922,7 @@ func show_end(win: bool) -> void:
 	shop_panel.visible = false
 	end_panel = PanelContainer.new()
 	end_panel.add_theme_stylebox_override("panel", _panel_style())
+	end_panel.theme = UITheme.get_theme()
 	add_child(end_panel)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)

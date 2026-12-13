@@ -140,6 +140,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_Y:
 				game.camera_rig.locked = not game.camera_rig.locked
 				game.hud.announce("Camera " + ("locked" if game.camera_rig.locked else "unlocked (move mouse to screen edge)"), Color(0.8, 0.9, 1), 1.2)
+			KEY_M:
+				if Global.sfx:
+					Global.sfx.muted = not Global.sfx.muted
+					game.hud.announce("Sound " + ("off" if Global.sfx.muted else "on"), Color(0.8, 0.9, 1), 1.0)
 			KEY_F1:
 				game.hud.show_help = not game.hud.show_help
 			KEY_F12:

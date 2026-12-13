@@ -125,7 +125,7 @@ func gain_xp(amount: float) -> void:
 		skill_points += 1
 		recalc()
 		if not dead:
-			game.fx.ring(flat_pos(), 2.2, Color(1, 0.9, 0.4), 0.8)
+			game.fx.level_up(flat_pos())
 		if is_player:
 			game.hud.announce("Level %d!" % level, Color(1, 0.9, 0.4), 1.2)
 		if controller != null or Global.auto_level:
@@ -222,6 +222,9 @@ func buy(id: String) -> bool:
 	else:
 		items.append(id)
 	recalc()
+	if is_player:
+		Global.sound("coin", null, 0.0, 0.03)
+		game.fx.sparks(flat_pos() + Vector3(0, 2.0, 0), Color(1, 0.85, 0.3), 14, 4.0, 0.6, 0.2)
 	return true
 
 func sell(index: int) -> bool:
@@ -231,6 +234,8 @@ func sell(index: int) -> bool:
 	gold += int(Items.LIST[id]["cost"] * 0.7)
 	items.remove_at(index)
 	recalc()
+	if is_player:
+		Global.sound("coin", null, -4.0, 0.03)
 	hp = minf(hp, max_hp)
 	mana = minf(mana, max_mana)
 	return true
@@ -286,6 +291,9 @@ func die(killer) -> void:
 	deaths += 1
 	respawn_t = 4.0 + level * 1.6 + minf(8.0, game.time / 60.0)
 	visible = false
+	game.fx.sparks(flat_pos() + Vector3(0, 1.2, 0), pdata["color"].lightened(0.3), 26, 8.0, 0.8, 0.3)
+	game.fx.shockwave(flat_pos(), 3.0, Global.team_color(team), 0.5)
+	Global.sound("death", flat_pos(), 0.0 if is_player else -3.0)
 	game.on_unit_killed(self, killer)
 
 func respawn() -> void:
@@ -294,6 +302,7 @@ func respawn() -> void:
 	mana = max_mana
 	teleport(fountain + Vector3(randf_range(-3, 3), 0, randf_range(-3, 3)))
 	visible = true
+	game.fx.level_up(flat_pos())
 	stun_t = 0.0
 	root_t = 0.0
 	damage_log.clear()
@@ -354,6 +363,8 @@ func cmd_recall() -> void:
 	clear_path()
 	recall_t = 6.0
 	game.fx.ring(flat_pos(), 1.6, Color(0.5, 0.8, 1.0), 6.0)
+	game.fx.aura(self, Color(0.5, 0.8, 1.0), 6.0, func(): return recall_t > 0.0)
+	Global.sound("recall", flat_pos(), -2.0)
 
 func ability(slot: int) -> Dictionary:
 	return abilities[slot]
@@ -367,6 +378,8 @@ func can_cast(slot: int) -> bool:
 
 func cmd_cast(slot: int, aim: Vector3, tgt = null) -> bool:
 	if not can_cast(slot):
+		if is_player and not dead:
+			Global.sound("error", null, -6.0, 0.0, 250)
 		return false
 	var cost := ability_mana(slot)
 	if not Abilities.cast(self, slot, aim, tgt):
@@ -394,6 +407,8 @@ func cmd_spell(i: int, aim: Vector3) -> bool:
 				to = facing
 			var dest: Vector3 = game.nav.blink_target(p, p + to.normalized() * minf(to.length(), 7.5))
 			game.fx.burst(p + Vector3(0, 1, 0), Color(1, 0.95, 0.5), 1.4)
+			game.fx.pillar(p, 1.0, Color(1, 0.95, 0.5), 5.0, 0.35)
+			Global.sound("blink", p)
 			teleport(dest)
 			if dashing:
 				dashing = false
@@ -402,6 +417,8 @@ func cmd_spell(i: int, aim: Vector3) -> bool:
 			heal(90.0 + 18.0 * level)
 			add_buff("Heal", {"ms": 2.5}, 1.5)
 			game.fx.ring(p, 2.0, Color(0.4, 1.0, 0.5), 0.6)
+			game.fx.aura(self, Color(0.4, 1.0, 0.5), 1.5)
+			Global.sound("shield", p)
 		"smite":
 			var best = null
 			var bd := 7.0
@@ -415,6 +432,7 @@ func cmd_spell(i: int, aim: Vector3) -> bool:
 			if best == null:
 				return false
 			game.fx.beam(p + Vector3(0, 3, 0), best.flat_pos() + Vector3(0, 1, 0), Color(1, 0.8, 0.3))
+			game.fx.blast(best.flat_pos(), 2.5, Color(1, 0.7, 0.3))
 			best.take_damage(smite_damage(), "true", self)
 	cancel_recall()
 	spell_cd[i] = SPELLS[sp]["cd"]

@@ -75,6 +75,15 @@ var dash_stop_hero: bool = false
 var dash_hit_set: Dictionary = {}
 var anim_t: float = 0.0
 
+# --- visuals (procedural animation)
+var walk_phase: float = 0.0
+var idle_phase: float = randf() * 10.0
+var flash_t: float = 0.0
+var _base_scale := Vector3.ZERO
+var _body: MeshInstance3D = null
+var _body_checked: bool = false
+static var _flash_mat: StandardMaterial3D
+
 func setup(g, t: int) -> void:
 	game = g
 	team = t
@@ -156,6 +165,49 @@ func update_status(delta: float) -> void:
 		mana = minf(max_mana, mana + (mana_regen + b("mana_regen")) * delta)
 	if model and anim_t > 0.0:
 		anim_t -= delta
+	_animate(delta)
+
+## Cheap procedural animation: bob + waddle + lean while walking, breathing while idle,
+## and a quick white flash when hit.
+func _animate(delta: float) -> void:
+	if model == null or structure or not visible:
+		return
+	if not _body_checked:
+		_body_checked = true
+		_body = model.get_node_or_null("Body")
+		_base_scale = model.scale
+	var spd := Vector2(vel.x, vel.z).length()
+	var k := minf(1.0, delta * 12.0)
+	if spd > 0.8 and not dashing:
+		walk_phase += delta * clampf(spd, 3.0, 12.0) * 1.7
+		var s := sin(walk_phase)
+		model.position.y = absf(s) * 0.16 * _base_scale.y
+		model.rotation.z = s * 0.07
+		model.rotation.x = lerpf(model.rotation.x, 0.11, k)
+		model.scale = _base_scale
+	else:
+		idle_phase += delta
+		model.position.y = lerpf(model.position.y, 0.0, k)
+		model.rotation.z = lerpf(model.rotation.z, 0.0, k)
+		model.rotation.x = lerpf(model.rotation.x, 0.0, k)
+		var br := 1.0 + sin(idle_phase * 2.4) * 0.022
+		model.scale = Vector3(_base_scale.x * (2.0 - br), _base_scale.y * br, _base_scale.z * (2.0 - br))
+	if flash_t > 0.0:
+		flash_t -= delta
+		if flash_t <= 0.0 and _body != null:
+			_body.material_overlay = null
+
+func hit_flash() -> void:
+	if _body == null or Global.quality == 0:
+		return
+	if _flash_mat == null:
+		_flash_mat = StandardMaterial3D.new()
+		_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_flash_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		_flash_mat.albedo_color = Color(1, 0.95, 0.9, 0.55)
+	_body.material_overlay = _flash_mat
+	flash_t = 0.08
 
 func add_buff(bname: String, stats: Dictionary, dur: float) -> void:
 	for bf in buffs:
@@ -245,6 +297,8 @@ func take_damage(amount: float, dtype: String, source, show_number := true) -> f
 			last_hero_attacker_t = game.time
 	if show_number and game:
 		game.on_damage_number(self, source, total, dtype)
+	if total >= 1.0 and not structure:
+		hit_flash()
 	_on_damaged(source, total)
 	if hp <= 0.0:
 		hp = 0.0
@@ -277,15 +331,42 @@ func attack_tick() -> bool:
 
 func perform_attack(t) -> void:
 	anim_t = 0.25
-	if model:
-		var tw := create_tween()
-		var fwd := facing * 0.45
-		tw.tween_property(model, "position", Vector3(fwd.x, 0, fwd.z), 0.08)
-		tw.tween_property(model, "position", Vector3.ZERO, 0.14)
+	if model and not structure:
+		var tw := create_tween().set_parallel(true)
+		var fwd := facing * 0.5
+		tw.tween_property(model, "position:x", fwd.x, 0.08).set_ease(Tween.EASE_OUT)
+		tw.tween_property(model, "position:z", fwd.z, 0.08).set_ease(Tween.EASE_OUT)
+		tw.chain().tween_property(model, "position:x", 0.0, 0.16)
+		tw.tween_property(model, "position:z", 0.0, 0.16)
+	_attack_sfx()
 	if ranged:
 		game.spawn_homing(self, t, proj_color)
 	else:
+		if kind == "hero" or kind == "monster":
+			var big: float = radius * 1.1 + 0.6
+			game.fx.swoosh(flat_pos() + Vector3(0, 1.2, 0), facing, big, proj_color.lightened(0.3) if kind == "hero" else Color(1, 0.9, 0.8), 140.0, 0.2)
 		deliver_attack(t)
+
+## Sound of this unit starting an attack (bow, gun, spell, sword swing...).
+func _attack_sfx() -> void:
+	var pos := flat_pos()
+	match kind:
+		"hero":
+			var st: String = self.get("pdata")["style"]
+			match st:
+				"archer": Global.sound("arrow", pos, -3.0)
+				"gunner": Global.sound("gun", pos, -5.0)
+				"witch", "mage": Global.sound("magic", pos, -5.0)
+				_: Global.sound("swing", pos, -2.0)
+		"tower":
+			Global.sound("tower", pos, -3.0)
+		"minion":
+			match str(self.get("mtype")):
+				"caster": Global.sound("zap", pos, -14.0, 0.1, 90)
+				"cannon": Global.sound("gun", pos, -12.0, 0.1, 120)
+				_: Global.sound("swing", pos, -14.0, 0.12, 90)
+		"monster":
+			Global.sound("swing", pos, -6.0, 0.15)
 
 func attack_bonus(t) -> float:
 	return 0.0
@@ -300,6 +381,10 @@ func deliver_attack(t) -> void:
 	dmg += attack_bonus(t)
 	dmg *= dmg_mult * game.team_mult(team)
 	var dealt: float = t.take_damage(dmg, "phys", self)
+	if kind == "hero" or kind == "monster" or t.kind == "hero":
+		Global.sound("hit_heavy" if is_crit else "hit", t.flat_pos(), -4.0 if kind == "hero" else -9.0, 0.12, 60)
+	if is_crit:
+		game.fx.impact(t.flat_pos() + Vector3(0, 1.2, 0), Color(1, 0.75, 0.3), 1.0)
 	if on_hit_magic > 0.0 and not t.dead:
 		t.take_damage(on_hit_magic * dmg_mult, "magic", self, false)
 	if get_lifesteal() > 0.0:

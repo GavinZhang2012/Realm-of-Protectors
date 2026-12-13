@@ -43,6 +43,9 @@ func init_structure(g, t: int, kind_name: String, lane_name: String, tier_n: int
 	hp = max_hp
 	add_child(model)
 	crystal = model.get_node_or_null("Crystal")
+	var tc := Global.team_color(t)
+	var lp := Props.light_pool(self, Vector3.ZERO, 7.0 if kind == "core" else 3.8, Color(tc.r, tc.g, tc.b, 0.18))
+	lp.name = "LightPool"
 
 func attack_bonus(t) -> float:
 	if t.kind == "minion":
@@ -72,7 +75,11 @@ func update(delta: float) -> void:
 			locked = true
 	invulnerable = locked
 	if crystal:
-		crystal.rotation.y += delta * (0.8 if kind == "core" else 1.5)
+		crystal.rotation.y += delta * (0.6 if kind == "core" else 1.2)
+		var base_y := 5.6 if kind == "core" else 8.1
+		crystal.position.y = base_y + sin(game.time * 1.7 + position.x * 0.1) * 0.25
+		# a locked (Protected) structure's crystal glows dimmer
+		crystal.scale = crystal.scale.lerp(Vector3.ONE * (0.85 if invulnerable else 1.0), minf(1.0, delta * 4.0))
 	if kind == "core":
 		return
 	retarget_t -= delta

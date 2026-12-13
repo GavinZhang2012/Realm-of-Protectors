@@ -10,7 +10,7 @@ Roles: **Vanguard** (top), **Arcanist** (mid), **Stalker** (jungle), **Ranger** 
 
 ## Controls
 Left-click: basic attack (auto-locks) · Right-click: move/attack · 1 2 3 4: abilities at the cursor · Ctrl+1/2/3/4: level up · 5: buy next item · D: Flash · F: Heal/Smite ·
-S: stop · B: recall · P: shop (anywhere) · hold left-click on minimap: look there · Tab: scores · Y: camera lock · Space: centre camera · Esc: pause · F12: screenshot
+S: stop · B: recall · P: shop (anywhere) · hold left-click on minimap: look there · Tab: scores · Y: camera lock · Space: centre camera · M: sound on/off · Esc: pause · F12: screenshot
 
 ## Tests
 ```
