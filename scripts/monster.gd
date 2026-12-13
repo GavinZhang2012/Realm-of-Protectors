@@ -3,26 +3,26 @@ extends Unit
 ## Neutral jungle monster. Fights back when attacked and returns home if pulled too far.
 
 const CAMP_TYPES := {
-	"wolves": {"name": "Shadow Wolves", "gold": 100, "xp": 280.0, "respawn": 60.0, "first": 15.0,
+	"wolves": {"name": "Shadow Wolves", "gold": 80, "xp": 225.0, "respawn": 60.0, "first": 15.0,
 		"monsters": [
 			{"name": "Alpha Wolf", "shape": "wolf", "hp": 750.0, "ad": 22.0, "size": 1.4, "color": Color(0.35, 0.35, 0.42), "off": Vector3(0, 0, 0)},
 			{"name": "Wolf", "shape": "wolf", "hp": 280.0, "ad": 9.0, "size": 0.9, "color": Color(0.45, 0.45, 0.5), "off": Vector3(2.5, 0, 1.5)},
 			{"name": "Wolf", "shape": "wolf", "hp": 280.0, "ad": 9.0, "size": 0.9, "color": Color(0.45, 0.45, 0.5), "off": Vector3(-2.5, 0, 1.5)},
 		]},
-	"raptors": {"name": "Ember Raptors", "gold": 100, "xp": 280.0, "respawn": 60.0, "first": 15.0,
+	"raptors": {"name": "Ember Raptors", "gold": 80, "xp": 225.0, "respawn": 60.0, "first": 15.0,
 		"monsters": [
 			{"name": "Crested Raptor", "shape": "raptor", "hp": 650.0, "ad": 20.0, "size": 1.4, "color": Color(0.75, 0.35, 0.25), "off": Vector3(0, 0, 0)},
 			{"name": "Raptor", "shape": "raptor", "hp": 180.0, "ad": 7.0, "size": 0.8, "color": Color(0.8, 0.5, 0.3), "off": Vector3(2.2, 0, 1.2)},
 			{"name": "Raptor", "shape": "raptor", "hp": 180.0, "ad": 7.0, "size": 0.8, "color": Color(0.8, 0.5, 0.3), "off": Vector3(-2.2, 0, 1.2)},
 			{"name": "Raptor", "shape": "raptor", "hp": 180.0, "ad": 7.0, "size": 0.8, "color": Color(0.8, 0.5, 0.3), "off": Vector3(0, 0, 2.6)},
 		]},
-	"azure": {"name": "Azure Sentinel", "gold": 120, "xp": 340.0, "respawn": 90.0, "first": 15.0,
+	"azure": {"name": "Azure Sentinel", "gold": 98, "xp": 275.0, "respawn": 90.0, "first": 15.0,
 		"buff": {"name": "Azure Blessing", "stats": {"cdr": 0.15, "mana_regen": 6.0}, "dur": 120.0,
 			"desc": "+15% cooldown reduction and fast mana regen"},
 		"monsters": [
 			{"name": "Azure Sentinel", "shape": "golem", "hp": 1400.0, "ad": 30.0, "size": 1.3, "color": Color(0.3, 0.45, 0.85), "off": Vector3(0, 0, 0)},
 		]},
-	"ember": {"name": "Ember Brute", "gold": 120, "xp": 340.0, "respawn": 90.0, "first": 15.0,
+	"ember": {"name": "Ember Brute", "gold": 98, "xp": 275.0, "respawn": 90.0, "first": 15.0,
 		"buff": {"name": "Ember Blessing", "stats": {"burn": 18.0, "hp_regen_b": 0.0}, "dur": 120.0,
 			"desc": "Basic attacks burn for bonus damage and slow"},
 		"monsters": [

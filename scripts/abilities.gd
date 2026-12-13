@@ -38,6 +38,10 @@ static func hit(h, a: Dictionary, rank: int, u, scale := 1.0) -> void:
 		u.apply_stun(float(val(a, "stun", rank)))
 	if a.has("root"):
 		u.apply_root(float(val(a, "root", rank)))
+	if a.has("knockup"):
+		u.apply_knockup(float(val(a, "knockup", rank)))
+	if a.has("silence"):
+		u.apply_silence(float(val(a, "silence", rank)))
 	if a.has("slow"):
 		u.apply_slow(float(a["slow"]), float(a.get("slow_dur", 1.5)))
 
@@ -130,7 +134,8 @@ static func cast(h, slot: int, aim: Vector3, tgt) -> bool:
 			if tgt != null and is_instance_valid(tgt) and tgt.is_valid_target_for(h.team) and (not heroes_only or tgt.kind == "hero") and h.edge_dist(tgt) <= rng:
 				victim = tgt
 			else:
-				victim = g.pick_enemy_near(aim, h.team, 4.0, heroes_only, h, rng)
+				# v0.6: the player must aim close to the enemy (bots pass their target directly)
+				victim = g.pick_enemy_near(aim, h.team, 1.6 if h.is_player else 4.0, heroes_only, h, rng)
 			if victim == null:
 				return false
 			if t == "target":
@@ -155,6 +160,16 @@ static func cast(h, slot: int, aim: Vector3, tgt) -> bool:
 		"buff":
 			pass
 	# effects on self that any ability can carry
+	if a.has("unstoppable"):
+		# Unstoppable: immune to crowd control (and a little damage reduction) for a moment
+		var ud := float(a["unstoppable"])
+		h.cleanse(true)
+		h.add_buff("Unstoppable", {"unstoppable": 1.0, "dr": 0.15}, ud)
+		g.fx.aura(h, Color(1.0, 0.85, 0.4), ud)
+		g.fx.ring(h.flat_pos(), 1.8, Color(1.0, 0.85, 0.4), 0.5)
+	if a.get("cleanse", false):
+		h.cleanse()
+		g.fx.ring(h.flat_pos(), 1.4, Color(0.9, 1.0, 1.0), 0.4)
 	if a.has("buff"):
 		h.add_buff(a["name"], resolve_stats(a["buff"], rank), float(a.get("duration", 3.0)))
 		if t == "buff":

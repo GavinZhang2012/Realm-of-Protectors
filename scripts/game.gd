@@ -5,8 +5,8 @@ const HUDScript := preload("res://scripts/hud.gd")
 const PlayerInputScript := preload("res://scripts/player_input.gd")
 const BotAIScript := preload("res://scripts/bot_ai.gd")
 const ROLE_LANE := {"vanguard": "top", "arcanist": "mid", "stalker": "jungle", "ranger": "bot"}
-const FIRST_WAVE := 10.0
-const WAVE_EVERY := 25.0
+const FIRST_WAVE := 15.0
+const WAVE_EVERY := 33.0
 
 var units: Array = []
 var heroes: Array = []
@@ -49,6 +49,8 @@ func _ready() -> void:
 	_spawn_heroes()
 	camera_rig = CameraRig.new()
 	add_child(camera_rig)
+	if Global.shot_at_set:
+		player.teleport(Global.shot_at)
 	camera_rig.follow = player
 	camera_rig.snap_to(player.flat_pos())
 	if Global.sfx:
@@ -73,6 +75,7 @@ var world: WorldBuilder
 func _build_world() -> void:
 	world = WorldBuilder.new()
 	world.build(self, nav, Global.quality)
+	nav.mark_river()
 	WorldBuilder.add_vignette(self, 0.42)
 
 
@@ -196,6 +199,7 @@ func _process(delta: float) -> void:
 			p.queue_free()
 	_separate()
 	_fountains(delta)
+	_river(delta)
 	if world and world.motes and camera_rig:
 		world.motes.global_position = Vector3(camera_rig.focus.x, 1.5, camera_rig.focus.z)
 	vision_t -= delta
@@ -314,6 +318,39 @@ func _fountains(delta: float) -> void:
 		if h.flat_pos().distance_to(enemy_f) <= MapData.FOUNTAIN_RADIUS + 3.0:
 			h.take_damage(900.0 * delta, "true", null, false)
 
+## v0.6: the river water burns Protectors (4% max health per second, true damage).
+## Cross on one of the three bridges, or around the dry boss islands, to stay safe.
+const RIVER_DPS := 0.04
+var river_acc: Dictionary = {}
+var river_warn_t: float = 0.0
+var player_in_river: bool = false
+
+func _river(delta: float) -> void:
+	river_warn_t -= delta
+	player_in_river = false
+	for h in heroes:
+		if h.dead or h.dashing or h.position.y > 0.3:
+			continue
+		if not MapData.in_river(h.flat_pos()):
+			river_acc.erase(h)
+			continue
+		if h == player:
+			player_in_river = true
+		var acc: float = float(river_acc.get(h, 0.35)) + delta
+		if acc >= 0.5:
+			acc -= 0.5
+			var dmg: float = h.max_hp * RIVER_DPS * 0.5
+			h.take_damage(dmg, "true", null, h == player)
+			var col := Color(0.45, 0.8, 1.0)
+			fx.sparks(h.flat_pos() + Vector3(0, 0.3, 0), col, 8, 3.5, 0.45, 0.12)
+			fx.ring(h.flat_pos(), 1.4, col, 0.4)
+			if h == player:
+				Global.sound("hit", h.flat_pos(), -12.0, 0.2, 300)
+				if river_warn_t <= 0.0:
+					river_warn_t = 10.0
+					hud.announce("The river water hurts! Cross on a bridge.", Color(0.55, 0.85, 1.0), 2.2)
+		river_acc[h] = acc
+
 # ================================================================== queries
 func team_mult(t: int) -> float:
 	if t < 0 or t > 1:
@@ -367,32 +404,59 @@ func auto_target(h, r: float, around: Vector3, include_structures := false):
 			best = u
 	return best
 
-## Simple vision: enemies are only shown when one of your units can see them.
+## Vision (v0.6 adds brush): enemies are only shown when one of your units can see them.
+## A unit standing in brush is hidden unless an enemy is in the same brush, right next to
+## it (3 m), or it attacked / cast in the last 1.2 s. Both teams use the same rules, so
+## bots cannot see you in brush either (that is what makes ganks work).
+var seen: Array = [{}, {}]
+
+func sees(t: int, u) -> bool:
+	if u.team == t or t < 0 or t > 1:
+		return true
+	return seen[t].has(u)
+
 func _update_vision() -> void:
 	var pt: int = player.team
-	var eyes: Array = []
 	for u in units:
-		if not u.dead and u.team == pt:
-			var r := 13.0
-			if u.kind == "hero" or u.structure:
-				r = 18.0
-			eyes.append([u.flat_pos(), r])
+		if u.dead:
+			u.brush = -1
+		else:
+			u.brush = MapData.brush_at(u.flat_pos()) if not u.structure else -1
+	for t in [0, 1]:
+		var eyes: Array = []
+		for u in units:
+			if not u.dead and u.team == t:
+				var r := 13.0
+				if u.kind == "hero" or u.structure:
+					r = 18.0
+				eyes.append([u.flat_pos(), r, u.brush])
+		var out := {}
+		for u in units:
+			if u.team == t or u.dead:
+				continue
+			# the bots only need to know about Protectors; the player team needs everything
+			if t != pt and u.kind != "hero":
+				continue
+			if u.structure:
+				out[u] = true
+				continue
+			var p: Vector3 = u.flat_pos()
+			var hidden: bool = u.brush != -1 and time - u.reveal_t > 1.2
+			for e in eyes:
+				var d: float = p.distance_to(e[0])
+				if d > e[1]:
+					continue
+				if not hidden or d <= 3.0 or e[2] == u.brush:
+					out[u] = true
+					break
+		seen[t] = out
 	for u in units:
 		if u.team == pt:
 			continue
 		if u.kind == "hero" and u.dead:
 			u.visible = false
 			continue
-		if u.structure:
-			u.visible = true
-			continue
-		var seen := false
-		var p: Vector3 = u.flat_pos()
-		for e in eyes:
-			if p.distance_to(e[0]) <= e[1]:
-				seen = true
-				break
-		u.visible = seen
+		u.visible = u.structure or seen[pt].has(u)
 
 func enemies_in_radius(pos: Vector3, r: float, team: int) -> Array:
 	var out: Array = []
@@ -437,6 +501,8 @@ func pick_enemy_near(aim: Vector3, team: int, r: float, heroes_only: bool, caste
 			continue
 		if caster != null and caster.edge_dist(u) > max_range + 0.5:
 			continue
+		if caster != null and u.kind == "hero" and not sees(caster.team, u):
+			continue
 		var score := d - (3.0 if u.kind == "hero" else 0.0)
 		if score < bs:
 			bs = score
@@ -444,22 +510,28 @@ func pick_enemy_near(aim: Vector3, team: int, r: float, heroes_only: bool, caste
 	return best
 
 ## Unit under a screen position (for clicking).
-func unit_at_screen(screen: Vector2, exclude_team: int = -99):
+## v0.6: measures the distance from the cursor to the unit's whole body on screen (feet to
+## head), so clicking anywhere on a model works. Protectors win close calls over minions.
+func unit_at_screen(screen: Vector2, exclude_team: int = -99, pad := 0.0):
 	var cam: Camera3D = camera_rig.cam
 	var best = null
 	var bd := 1e9
 	for u in units:
-		if u.dead or u.team == exclude_team or not u.visible:
+		if u.dead or u.team == exclude_team or not u.visible or u.untargetable:
 			continue
-		var top: Vector3 = u.position + Vector3(0, u.bar_height * 0.45, 0)
+		var top: Vector3 = u.position + Vector3(0, u.bar_height * 0.8, 0)
 		if cam.is_position_behind(top):
 			continue
-		var sp := cam.unproject_position(top)
+		var sp_top := cam.unproject_position(top)
 		var sp_feet := cam.unproject_position(u.position)
-		var rad := maxf(26.0, absf(sp.y - sp_feet.y) * 0.9)
-		var d := sp.distance_to(screen)
-		if d < rad and d < bd:
-			bd = d
+		var side := cam.unproject_position(u.position + cam.global_transform.basis.x * u.radius)
+		var half_w := maxf(16.0, sp_feet.distance_to(side) * 1.1)
+		var d := Geometry2D.get_closest_point_to_segment(screen, sp_feet, sp_top).distance_to(screen)
+		if d > half_w + pad:
+			continue
+		var score := d - (12.0 if u.kind == "hero" else 0.0) + (8.0 if u.structure else 0.0)
+		if score < bd:
+			bd = score
 			best = u
 	return best
 
@@ -541,7 +613,7 @@ func spawn_skillshot(src, from: Vector3, dir: Vector3, speed: float, rng: float,
 	p.dir = dir
 	p.speed = speed
 	p.range_left = rng
-	p.width = width
+	p.width = width * 0.8   # v0.6: narrower skillshots (they have to be aimed)
 	p.pierce = pierce
 	p.heroes_first = heroes_first
 	p.on_hit = cb
@@ -725,6 +797,9 @@ func _destroy_structure(s) -> void:
 	var lp = s.get_node_or_null("LightPool")
 	if lp:
 		lp.queue_free()
+	if s.range_ring:
+		s.range_ring.queue_free()
+		s.range_ring = null
 	s.add_child(Models.rubble(s.team))
 
 func _end_game(win_team: int) -> void:

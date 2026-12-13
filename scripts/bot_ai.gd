@@ -12,6 +12,9 @@ var retreating: bool = false
 var build: Array = []
 var build_i: int = 0
 var last_goal: Vector3 = Vector3(9999, 0, 9999)
+var roam_target = null          # v0.6: enemy Protector we are walking over to gank
+var roam_until: float = 0.0
+var next_roam: float = 150.0    # earliest game time for the next roam
 
 func _init(hero, g) -> void:
 	h = hero
@@ -37,7 +40,7 @@ func update(delta: float) -> void:
 func _enemy_heroes(r: float) -> Array:
 	var out: Array = []
 	for e in game.heroes:
-		if not e.dead and e.team != h.team and not e.untargetable and h.dist_to(e) <= r:
+		if not e.dead and e.team != h.team and not e.untargetable and h.dist_to(e) <= r and game.sees(h.team, e):
 			out.append(e)
 	return out
 
@@ -104,6 +107,10 @@ func _think() -> void:
 		h.auto_level()
 	var hp_r: float = h.hp_ratio()
 	_shop()
+	if h.tp_t > 0.0:
+		return
+	if _try_teleport():
+		return
 	if game.in_fountain(h):
 		if retreating:
 			if hp_r > 0.92 and h.mana >= h.max_mana * 0.8:
@@ -130,11 +137,98 @@ func _think() -> void:
 	if tgt != null:
 		_fight(tgt)
 		return
+	if _roam():
+		return
 	var lane := _current_lane()
 	if lane == "jungle":
 		_jungle()
 	else:
 		_lane(lane)
+
+## v0.6 ganking: the mid Arcanist (and the Stalker) leave their spot to surprise an enemy
+## Protector in another lane - walking through the river bridges and brush - when it is safe.
+func _roam() -> bool:
+	if roam_target != null:
+		var e = roam_target
+		if not is_instance_valid(e) or e.dead or game.time > roam_until or h.hp_ratio() < 0.45 or _enemy_tower_covering(e.flat_pos(), 0.0) != null:
+			roam_target = null
+			next_roam = game.time + (40.0 if h.role == "arcanist" else 22.0)
+			return false
+		# _choose_fight takes over once they are in sight and close; until then keep walking
+		_move(e.flat_pos())
+		return true
+	if game.time < next_roam or h.level < 3 or h.hp_ratio() < 0.7 or h.mana < h.max_mana * 0.5:
+		return false
+	if h.role != "arcanist" and h.role != "stalker":
+		return false
+	if h.role == "arcanist":
+		# only leave mid when our wave is safe (no enemy minions close to us)
+		if _enemy_minions_near(h.flat_pos(), 12.0).size() > 2:
+			return false
+	var me: Vector3 = h.flat_pos()
+	var best = null
+	var bs := 1e9
+	for e in game.heroes:
+		if e.dead or e.team == h.team or e.lane == h.lane or e.role == "stalker":
+			continue
+		var d: float = me.distance_to(e.flat_pos())
+		if d > 62.0 or d < 15.0:
+			continue
+		if _enemy_tower_covering(e.flat_pos(), 3.0) != null:
+			continue
+		# a good gank: they are hurt, pushed up, or one of our laners is there to help
+		var allies: Array = game.heroes_near(e.flat_pos(), 16.0, h.team)
+		var score: float = d + e.hp_ratio() * 40.0 - allies.size() * 18.0
+		if e.hp_ratio() > 0.8 and allies.is_empty():
+			continue
+		if score < bs:
+			bs = score
+			best = e
+	if best == null:
+		next_roam = game.time + 8.0
+		return false
+	roam_target = best
+	roam_until = game.time + 22.0
+	if h.team == game.player.team and h != game.player and game.hud:
+		game.hud.feed("%s is roaming to gank %s" % [h.display_name, best.display_name], Global.team_color(h.team).lightened(0.3))
+	_move(best.flat_pos())
+	return true
+
+## Vanguards Teleport into fights far away, or back to lane after a death / recall.
+func _try_teleport() -> bool:
+	var si: int = h.spells.find("teleport")
+	if si == -1 or h.spell_cd[si] > 0.0 or h.hp_ratio() < 0.65:
+		return false
+	if not _enemy_heroes(16.0).is_empty():
+		return false
+	var me: Vector3 = h.flat_pos()
+	# join a fight: an allied Protector trading with enemies far from us
+	for a in game.heroes:
+		if a == h or a.dead or a.team != h.team:
+			continue
+		if me.distance_to(a.flat_pos()) < 45.0:
+			continue
+		var fighting: bool = game.time - a.hit_hero_t < 2.0 or game.time - a.last_hero_attacker_t < 2.0
+		if fighting and a.hp_ratio() > 0.3 and not game.heroes_near(a.flat_pos(), 14.0, 1 - h.team).is_empty():
+			return h.cmd_spell(si, a.flat_pos())
+	# back to lane from base
+	if game.in_fountain(h) and h.hp_ratio() > 0.9 and h.mana > h.max_mana * 0.7:
+		var lane := _current_lane()
+		if lane == "jungle":
+			return false
+		var front = game.lane_front(h.team, lane)
+		var spot: Vector3
+		if front != null and _enemy_tower_covering(front.flat_pos(), 2.0) == null:
+			spot = front.flat_pos()
+		else:
+			var tw = game.outer_tower(h.team, lane)
+			if tw == null:
+				return false
+			spot = tw.flat_pos()
+		if me.distance_to(spot) > 55.0:
+			retreating = false
+			return h.cmd_spell(si, spot)
+	return false
 
 func _busy_with_boss() -> bool:
 	return h.target != null and is_instance_valid(h.target) and h.target.kind == "monster" and h.target.is_boss
@@ -371,7 +465,7 @@ func _jungle() -> void:
 	# gank: help allies who are fighting, or hunt weak enemies nearby
 	if h.level >= 3:
 		for e in game.heroes:
-			if e.dead or e.team == h.team or h.dist_to(e) > 32.0:
+			if e.dead or e.team == h.team or h.dist_to(e) > 32.0 or not game.sees(h.team, e):
 				continue
 			if _enemy_tower_covering(e.flat_pos(), 0.0) != null:
 				continue

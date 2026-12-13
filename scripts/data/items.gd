@@ -36,18 +36,20 @@ const LIST := {
 	"titan_aegis": {"name": "Titan's Aegis", "cost": 2700, "cat": "defense", "stats": {"hp": 600, "mr": 50, "cdr": 0.1}},
 	"bramble_mail": {"name": "Bramble Mail", "cost": 2500, "cat": "defense", "stats": {"hp": 350, "armor": 60, "thorns": 0.25},
 		"note": "Reflects 25% of basic attack damage taken back to the attacker."},
+	"unbroken_will": {"name": "Unbroken Will", "cost": 2300, "cat": "defense", "stats": {"hp": 350, "mr": 35, "ten": 0.3},
+		"note": "Crowd control on you (stun, root, slow, silence) lasts 30% shorter."},
 	"phoenix_plume": {"name": "Phoenix Plume", "cost": 2900, "cat": "defense", "stats": {"hp": 500, "armor": 30, "mr": 30, "hp_regen": 8.0}},
 	# ---------------------------------------------------- boots (only one pair)
 	"swift_boots": {"name": "Swift Boots", "cost": 500, "cat": "boots", "stats": {"ms": 1.0}},
-	"warrior_treads": {"name": "Warrior Treads", "cost": 1100, "cat": "boots", "stats": {"ms": 1.6, "armor": 20}, "from": "swift_boots"},
+	"warrior_treads": {"name": "Warrior Treads", "cost": 1100, "cat": "boots", "stats": {"ms": 1.6, "armor": 20, "ten": 0.15}, "from": "swift_boots"},
 	"arcane_slippers": {"name": "Arcane Slippers", "cost": 1100, "cat": "boots", "stats": {"ms": 1.6, "cdr": 0.15}, "from": "swift_boots"},
 	"swiftstrike_greaves": {"name": "Swiftstrike Greaves", "cost": 1100, "cat": "boots", "stats": {"ms": 1.6, "as": 0.3}, "from": "swift_boots"},
-	"mystic_steps": {"name": "Mystic Steps", "cost": 1100, "cat": "boots", "stats": {"ms": 1.6, "mr": 25}, "from": "swift_boots"},
+	"mystic_steps": {"name": "Mystic Steps", "cost": 1100, "cat": "boots", "stats": {"ms": 1.6, "mr": 25, "ten": 0.3}, "from": "swift_boots"},
 }
 
 ## Recommended build per role (bots buy these in order; the shop highlights them).
 const BUILDS := {
-	"vanguard": ["swift_boots", "oak_plate", "warrior_treads", "heart_mountain", "warlord_axe", "titan_aegis", "bramble_mail", "phoenix_plume"],
+	"vanguard": ["swift_boots", "oak_plate", "warrior_treads", "heart_mountain", "unbroken_will", "warlord_axe", "titan_aegis", "phoenix_plume"],
 	"arcanist": ["ember_shard", "swift_boots", "sage_lantern", "arcane_slippers", "witch_moon", "void_codex", "starweave", "soul_lantern"],
 	"stalker": ["hunters_talon", "swift_boots", "crimson_reaver", "warrior_treads", "warlord_axe", "heart_mountain", "sunforged", "bramble_mail"],
 	"ranger": ["iron_fang", "swift_boots", "gale_bow", "swiftstrike_greaves", "sunforged", "viper_edge", "crimson_reaver", "phoenix_plume"],
@@ -57,9 +59,9 @@ const STAT_NAMES := {
 	"ad": "Attack Damage", "ap": "Ability Power", "hp": "Health", "mana": "Mana", "armor": "Armor", "mr": "Magic Resist",
 	"as": "Attack Speed", "crit": "Crit Chance", "ms": "Move Speed", "cdr": "Cooldown Reduction", "lifesteal": "Life Steal",
 	"mpen": "Magic Penetration", "thorns": "Thorns", "onhit": "Magic Dmg on Hit", "monster": "Dmg vs Monsters",
-	"hp_regen": "Health Regen/s", "mana_regen": "Mana Regen/s",
+	"hp_regen": "Health Regen/s", "mana_regen": "Mana Regen/s", "ten": "Tenacity",
 }
-const PERCENT_STATS := ["as", "crit", "cdr", "lifesteal", "mpen", "thorns", "monster"]
+const PERCENT_STATS := ["as", "crit", "cdr", "lifesteal", "mpen", "thorns", "monster", "ten"]
 
 static func stat_lines(id: String) -> String:
 	var it: Dictionary = LIST[id]

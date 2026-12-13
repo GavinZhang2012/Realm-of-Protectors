@@ -82,34 +82,133 @@ func update(delta: float) -> void:
 		crystal.scale = crystal.scale.lerp(Vector3.ONE * (0.85 if invulnerable else 1.0), minf(1.0, delta * 4.0))
 	if kind == "core":
 		return
+	_update_range_ring(delta)
 	retarget_t -= delta
 	if target != null and (not is_instance_valid(target) or target.dead or edge_dist(target) > get_range()):
 		target = null
 	if target == null or retarget_t <= 0.0:
-		retarget_t = 0.4
+		retarget_t = 0.25
 		var call = _hero_attacking_ally()
 		if call != null:
+			if call != target:
+				Global.sound("tower", flat_pos(), -6.0)
 			target = call
 		elif target == null:
 			target = _nearest_target()
 	attack_tick()
 
+## v0.6: an enemy Protector that hits one of our Protectors who is near this tower draws the
+## tower's fire straight away, even when minions are around (like LoL's "tower aggro").
 func _hero_attacking_ally():
-	for h in game.heroes:
-		if h.dead or h.team == team or h.untargetable:
+	var best = null
+	var bt := -1.0
+	for a in game.heroes:
+		if a.team != team or a.dead:
 			continue
-		if edge_dist(h) <= get_range() and game.time - h.hit_hero_t < 1.5:
-			# did they hit one of our Protectors?
-			for a in game.heroes:
-				if a.team == team and not a.dead and a.damage_log.has(h) and game.time - float(a.damage_log[h]) < 1.5:
-					return h
-	return null
+		var near_me: bool = edge_dist(a) <= get_range() + 3.0
+		for h in a.damage_log:
+			if not is_instance_valid(h) or h.dead or h.untargetable or h.team == team:
+				continue
+			var t: float = float(a.damage_log[h])
+			if game.time - t > 2.5 or edge_dist(h) > get_range():
+				continue
+			if not near_me and edge_dist(h) > get_range() - 1.0:
+				continue
+			if t > bt:
+				bt = t
+				best = h
+	return best
+
+## v0.6: a ring on the ground showing how far the tower shoots. It fades in when the player's
+## Protector comes close, and turns red (and pulses) while the tower is shooting at them.
+var range_ring: MeshInstance3D
+var ring_mat: StandardMaterial3D
+var ring_alpha: float = 0.0
+static var _ring_mesh: ArrayMesh
+
+static func _make_ring_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n := 120
+	var r_out := 1.0
+	var r_in := 0.965
+	for i in n:
+		var a0 := TAU * i / n
+		var a1 := TAU * (i + 1) / n
+		var p0 := Vector3(cos(a0), 0, sin(a0))
+		var p1 := Vector3(cos(a1), 0, sin(a1))
+		# solid outer band + soft inner fade
+		st.set_color(Color(1, 1, 1, 1)); st.add_vertex(p0 * r_out)
+		st.set_color(Color(1, 1, 1, 1)); st.add_vertex(p1 * r_out)
+		st.set_color(Color(1, 1, 1, 1)); st.add_vertex(p1 * r_in)
+		st.set_color(Color(1, 1, 1, 1)); st.add_vertex(p0 * r_out)
+		st.set_color(Color(1, 1, 1, 1)); st.add_vertex(p1 * r_in)
+		st.set_color(Color(1, 1, 1, 1)); st.add_vertex(p0 * r_in)
+		st.set_color(Color(1, 1, 1, 1)); st.add_vertex(p0 * r_in)
+		st.set_color(Color(1, 1, 1, 1)); st.add_vertex(p1 * r_in)
+		st.set_color(Color(1, 1, 1, 0)); st.add_vertex(p1 * 0.86)
+		st.set_color(Color(1, 1, 1, 1)); st.add_vertex(p0 * r_in)
+		st.set_color(Color(1, 1, 1, 0)); st.add_vertex(p1 * 0.86)
+		st.set_color(Color(1, 1, 1, 0)); st.add_vertex(p0 * 0.86)
+	return st.commit()
+
+func _update_range_ring(delta: float) -> void:
+	var p = game.player
+	if p == null:
+		return
+	var want := 0.0
+	var reach := get_range() + radius + 0.9
+	var targeting_player: bool = target == p and not p.dead
+	if not p.dead and not dead:
+		var d: float = flat_pos().distance_to(p.flat_pos())
+		if d < reach + 9.0:
+			want = clampf((reach + 9.0 - d) / 6.0, 0.0, 1.0) * (0.75 if team != p.team else 0.3)
+	if targeting_player:
+		want = 1.0
+	ring_alpha = move_toward(ring_alpha, want, delta * 3.0)
+	if ring_alpha <= 0.01:
+		if range_ring:
+			range_ring.visible = false
+		return
+	if range_ring == null:
+		if _ring_mesh == null:
+			_ring_mesh = _make_ring_mesh()
+		range_ring = MeshInstance3D.new()
+		range_ring.mesh = _ring_mesh
+		ring_mat = StandardMaterial3D.new()
+		ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		ring_mat.vertex_color_use_as_albedo = true
+		ring_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		ring_mat.no_depth_test = false
+		range_ring.material_override = ring_mat
+		range_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(range_ring)
+		range_ring.position = Vector3(0, 0.14, 0)
+	range_ring.visible = true
+	range_ring.scale = Vector3(reach, 1, reach)
+	var c: Color
+	if targeting_player:
+		c = Color(1.0, 0.18, 0.12)
+		c.a = 0.75 + 0.25 * sin(game.time * 12.0)
+	elif team == p.team:
+		c = Color(0.55, 0.8, 1.0, 0.45)
+	else:
+		c = Color(1.0, 0.55, 0.35, 0.8)
+	c.a *= ring_alpha
+	ring_mat.albedo_color = c
+
+## Is this tower currently shooting (or about to shoot) the given unit?
+func is_targeting(u) -> bool:
+	return target == u and not dead
 
 func _nearest_target():
 	var best = null
 	var bd := 1e9
 	for u in game.units:
 		if u.dead or u.team == team or u.team == Global.NEUTRAL or u.untargetable or u.structure:
+			continue
+		if u.kind == "hero" and not game.sees(team, u):
 			continue
 		var d := edge_dist(u)
 		if d > get_range():

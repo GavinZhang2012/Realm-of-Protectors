@@ -45,6 +45,76 @@ const CAMPS_B := [
 const DRAKE_POS := Vector3(34, 0, 34)
 const COLOSSUS_POS := Vector3(-34, 0, -34)
 
+# ---------------------------------------------------------------- river (v0.6: a hazard)
+## The river runs along the diagonal x = z. Standing in the water hurts Protectors, so cross
+## on a bridge: one in the middle (mid lane) and one between mid and each outer lane.
+## The boss pits are dry islands and the far ends (where the outer lanes bend) are shallow.
+const RIVER_A := Vector3(-55, 0, -55)
+const RIVER_B := Vector3(55, 0, 55)
+const RIVER_HALF_WIDTH := 4.9           # hurting part of the water (from the centre line)
+const RIVER_SAFE_ENDS := 68.0           # |along| beyond this is shallow (outer lanes cross there)
+const BRIDGES := [0.0, -24.0, 24.0]     # positions along the river (0 = map centre)
+const BRIDGE_HALF := 4.6                # half the bridge's width along the river
+const PIT_RADIUS := 8.5
+
+## Distance along the river (from the centre) and across it (perpendicular).
+static func river_coords(p: Vector3) -> Vector2:
+	return Vector2((p.x + p.z) * 0.70710678, (p.z - p.x) * 0.70710678)
+
+static func bridge_center(along: float) -> Vector3:
+	return Vector3(along * 0.70710678, 0, along * 0.70710678)
+
+static func on_bridge(p: Vector3) -> bool:
+	var rc := river_coords(p)
+	for b in BRIDGES:
+		if absf(rc.x - b) <= BRIDGE_HALF and absf(rc.y) <= 10.0:
+			return true
+	return false
+
+## True where the river water hurts.
+static func in_river(p: Vector3) -> bool:
+	var rc := river_coords(p)
+	if absf(rc.y) > RIVER_HALF_WIDTH or absf(rc.x) > RIVER_SAFE_ENDS:
+		return false
+	if on_bridge(p):
+		return false
+	if p.distance_to(DRAKE_POS) < PIT_RADIUS or p.distance_to(COLOSSUS_POS) < PIT_RADIUS:
+		return false
+	return true
+
+# ---------------------------------------------------------------- brush (v0.6)
+## Tall grass you can hide in: [center_x, center_z, size_x, size_z] for the blue half (mirrored for red).
+const BRUSH_B := [
+	[-56.5, -25.0, 4.0, 9.0],    # top lane, beside the lane
+	[25.0, 56.5, 9.0, 4.0],      # bottom lane, beside the lane
+	[-1.0, 15.0, 5.0, 5.0],      # flanking mid (river side, bottom jungle)
+	[-15.0, 1.0, 5.0, 5.0],      # flanking mid (river side, top jungle)
+	[-25.0, -11.5, 4.0, 4.0],    # at the end of the top-side river bridge
+	[10.0, 25.0, 4.0, 4.0],      # at the end of the bottom-side river bridge
+	[-36.0, 8.0, 4.0, 5.0],      # by the Azure Sentinel camp
+	[2.0, 37.0, 5.0, 4.0],       # by the Ember Brute camp
+]
+
+static func all_brush() -> Array:
+	var out: Array = []
+	for b in BRUSH_B:
+		out.append(b)
+		out.append([b[1], b[0], b[3], b[2]])
+	return out
+
+static var _brush_list: Array = []
+
+## Index of the brush a point is in, or -1.
+static func brush_at(p: Vector3) -> int:
+	if _brush_list.is_empty():
+		_brush_list = all_brush()
+	var list := _brush_list
+	for i in list.size():
+		var b: Array = list[i]
+		if absf(p.x - b[0]) <= b[2] * 0.5 and absf(p.z - b[1]) <= b[3] * 0.5:
+			return i
+	return -1
+
 static func mirror(p: Vector3) -> Vector3:
 	return Vector3(p.z, p.y, p.x)
 

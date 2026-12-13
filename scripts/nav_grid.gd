@@ -7,6 +7,7 @@ const CELL := 1.5
 const HALF := 84.0
 var n: int = 112
 var astar: AStarGrid2D
+var river := PackedByteArray()   # 1 = harmful river water (v0.6): costly to path through
 
 func _init() -> void:
 	astar = AStarGrid2D.new()
@@ -37,6 +38,36 @@ func block_outside() -> void:
 			var c := center_of(Vector2i(x, y))
 			if not MapData.inside(c.x, c.z):
 				astar.set_point_solid(Vector2i(x, y), true)
+
+## v0.6: river water hurts, so paths avoid it and cross on the bridges when they can.
+func mark_river() -> void:
+	river.resize(n * n)
+	river.fill(0)
+	for x in range(n):
+		for y in range(n):
+			var c := center_of(Vector2i(x, y))
+			if MapData.in_river(c):
+				river[y * n + x] = 1
+				astar.set_point_weight_scale(Vector2i(x, y), 9.0)
+
+func is_wet(p: Vector3) -> bool:
+	if river.is_empty():
+		return false
+	var c := cell_of(p)
+	return river[c.y * n + c.x] == 1
+
+## Straight line that neither hits a wall nor wades into the river (unless it starts wet).
+func dry_los(a: Vector3, b: Vector3) -> bool:
+	if not los(a, b):
+		return false
+	if river.is_empty() or is_wet(a) or is_wet(b):
+		return true
+	var d := a.distance_to(b)
+	var steps := int(d / (CELL * 0.5)) + 1
+	for i in range(1, steps):
+		if is_wet(a.lerp(b, float(i) / steps)):
+			return false
+	return true
 
 func is_solid(p: Vector3) -> bool:
 	if absf(p.x) >= HALF or absf(p.z) >= HALF:
@@ -96,7 +127,7 @@ func blink_target(from: Vector3, to: Vector3) -> Vector3:
 
 func find_path(from: Vector3, to: Vector3) -> PackedVector3Array:
 	var out := PackedVector3Array()
-	if not is_solid(to) and los(from, to):
+	if not is_solid(to) and dry_los(from, to):
 		out.append(to)
 		return out
 	var fc := nearest_free_cell(cell_of(from))
@@ -115,7 +146,7 @@ func find_path(from: Vector3, to: Vector3) -> PackedVector3Array:
 	var last_ok = null
 	for k in range(pts.size()):
 		var p: Vector3 = pts[k]
-		if los(cur, p):
+		if dry_los(cur, p):
 			last_ok = p
 			continue
 		if last_ok == null:

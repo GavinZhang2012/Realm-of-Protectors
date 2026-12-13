@@ -3,9 +3,9 @@ extends Unit
 ## Lane minion: marches along its lane and fights whatever is nearby.
 
 const TYPES := {
-	"melee": {"hp": 330.0, "ad": 14.0, "range": 1.6, "as": 0.8, "armor": 4.0, "mr": 0.0, "gold": 26, "xp": 60.0, "ranged": false},
-	"caster": {"hp": 210.0, "ad": 22.0, "range": 8.5, "as": 0.7, "armor": 0.0, "mr": 10.0, "gold": 19, "xp": 30.0, "ranged": true},
-	"cannon": {"hp": 620.0, "ad": 40.0, "range": 8.5, "as": 0.5, "armor": 10.0, "mr": 10.0, "gold": 65, "xp": 95.0, "ranged": true},
+	"melee": {"hp": 330.0, "ad": 14.0, "range": 1.6, "as": 0.8, "armor": 4.0, "mr": 0.0, "gold": 29, "xp": 68.0, "ranged": false},
+	"caster": {"hp": 210.0, "ad": 22.0, "range": 8.5, "as": 0.7, "armor": 0.0, "mr": 10.0, "gold": 21, "xp": 35.0, "ranged": true},
+	"cannon": {"hp": 620.0, "ad": 40.0, "range": 8.5, "as": 0.5, "armor": 10.0, "mr": 10.0, "gold": 70, "xp": 105.0, "ranged": true},
 }
 const AGGRO := 9.0
 
@@ -51,6 +51,8 @@ func _pick_target():
 	var best_score := 1e9
 	for u in game.units:
 		if u.dead or u.team == team or u.untargetable or u.team == Global.NEUTRAL:
+			continue
+		if u.kind == "hero" and not game.sees(team, u):
 			continue
 		var d := dist_to(u)
 		if d > AGGRO + u.radius:

@@ -43,6 +43,7 @@ func build(p: Node3D, nav_grid, q: int) -> void:
 	_bridge()
 	_bases()
 	_plants()
+	_brush()
 	_ambient()
 	_minimap(81.0)
 	if OS.is_debug_build() and Global.autotest:
@@ -151,6 +152,9 @@ func _bake() -> void:
 	for w in MapData.all_walls():
 		_rect(AO, w[0], w[1], w[2], w[3], 3.2, 0.8)
 		_rect(WALL, w[0], w[1], w[2] + 0.6, w[3] + 0.6, 0.8)
+	# brush: shaded ground under the tall grass
+	for b in MapData.all_brush():
+		_rect(AO, b[0], b[1], b[2], b[3], 1.5, 0.3)
 	_make_textures()
 
 func _make_textures() -> void:
@@ -407,8 +411,8 @@ func _river_decor() -> void:
 	var lily_c: Array = []
 	for i in 46:
 		var p := RIVER_A.lerp(RIVER_B, randf_range(0.04, 0.96)) + perp * randf_range(-4.0, 4.0)
-		if p.length() < 9.0:
-			continue   # keep the bridge clear
+		if MapData.on_bridge(p) or p.distance_to(MapData.DRAKE_POS) < 8.0 or p.distance_to(MapData.COLOSSUS_POS) < 8.0:
+			continue   # keep the bridges and boss islands clear
 		var s := randf_range(0.6, 1.2)
 		lilies.append(Transform3D(Basis(Vector3.UP, randf() * TAU).scaled(Vector3(s, 1, s)), p + Vector3(0, 0.05, 0)))
 		lily_c.append(_tint(0.15))
@@ -426,7 +430,7 @@ func _river_decor() -> void:
 	for i in 44:
 		var side := 1.0 if randf() < 0.5 else -1.0
 		var p := RIVER_A.lerp(RIVER_B, randf()) + perp * side * randf_range(6.5, 8.6)
-		if absf(p.x + p.z) < 2.0 and p.length() < 12.0:
+		if MapData.on_bridge(p):
 			continue
 		var s := randf_range(0.25, 0.7)
 		stones.add(Props.rock(i % 3), Transform3D(Basis(Vector3.UP, randf() * TAU).scaled(Vector3(s, s * 0.6, s)), p), Color(1, 1, 1), true)
@@ -440,19 +444,23 @@ func _river_decor() -> void:
 		for i in (420 if quality >= 2 else 180):
 			var side := 1.0 if randf() < 0.5 else -1.0
 			var p := RIVER_A.lerp(RIVER_B, randf()) + perp * side * randf_range(5.2, 7.2)
-			if p.length() < 10.0:
+			if MapData.on_bridge(p):
 				continue
 			reeds.append(Transform3D(Basis(Vector3.UP, randf() * TAU).scaled(Vector3(1.0, randf_range(1.8, 2.8), 1.0)), p))
 			reed_c.append(Color(randf_range(0.8, 0.95), randf_range(0.85, 1.0), randf_range(0.55, 0.7)))
 		Props.scatter(parent, Props.grass_tuft(), Props.grass_material(), reeds, reed_c, false)
 
+## v0.6: three bridges: the big one on mid, and a smaller one between mid and each outer lane
+## (the river water hurts, so these are the safe crossings).
 func _bridge() -> void:
+	for along in MapData.BRIDGES:
+		_one_bridge(MapData.bridge_center(along), 19.0 if along == 0.0 else 17.0, 9.0 if along == 0.0 else 8.2, along != 0.0)
+
+func _one_bridge(center: Vector3, length: float, width: float, stone: bool) -> void:
 	var m := Mesher.new()
 	var basis := Basis(Vector3.UP, deg_to_rad(135.0))
-	var wood := Color(0.45, 0.31, 0.19)
-	var wood2 := Color(0.52, 0.37, 0.23)
-	var length := 19.0
-	var width := 9.0
+	var wood := Color(0.45, 0.31, 0.19) if not stone else Color(0.55, 0.52, 0.48)
+	var wood2 := Color(0.52, 0.37, 0.23) if not stone else Color(0.62, 0.6, 0.55)
 	var n := int(length / 0.95)
 	for i in n:
 		var z := -length * 0.5 + (i + 0.5) * length / n
@@ -470,6 +478,7 @@ func _bridge() -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = m.commit()
 	mi.material_override = Props.prop_material()
+	mi.position = center
 	parent.add_child(mi)
 
 # ================================================================== bases and fountains
@@ -529,6 +538,24 @@ func _bases() -> void:
 			Props.sparkles(parent, fp + Vector3(0, 1.0, 0), tc.lightened(0.5), 36, Vector3(R * 0.7, 0.3, R * 0.7), 1.6, 3.0, 0.22, Vector3(0, 0.25, 0), 20.0)
 
 # ================================================================== grass and flowers
+## v0.6: tall grass patches (brush). Always built, even on Low quality, because they matter for play.
+func _brush() -> void:
+	var xf: Array = []
+	var cols: Array = []
+	var step := 0.62 if quality >= 1 else 0.8
+	for b in MapData.all_brush():
+		var nx := int(b[2] / step)
+		var nz := int(b[3] / step)
+		for ix in nx + 1:
+			for iz in nz + 1:
+				var x: float = b[0] - b[2] * 0.5 + ix * step + randf_range(-0.2, 0.2)
+				var z: float = b[1] - b[3] * 0.5 + iz * step + randf_range(-0.2, 0.2)
+				var s := randf_range(0.85, 1.2)
+				xf.append(Transform3D(Basis(Vector3.UP, randf() * TAU).scaled(Vector3(s, s * randf_range(0.85, 1.15), s)), Vector3(x, 0, z)))
+				var k := randf_range(0.8, 1.0)
+				cols.append(Color(k * 0.95, k, k * 0.8))
+	Props.scatter(parent, Props.tall_grass(), Props.grass_material(), xf, cols, false)
+
 func _plants() -> void:
 	if quality == 0:
 		return
@@ -574,30 +601,62 @@ func _ambient() -> void:
 
 # ================================================================== minimap
 ## Paints a minimap image covering +-extent world units.
+## v0.6 redesign: a clean, stylised map (like a MOBA minimap) instead of a shrunken photo:
+## flat readable colours, bright lanes, a clear blue river with its three bridges, raised
+## dark walls with lit edges, brush patches, team-tinted bases and rounded corners.
 func _minimap(extent: float) -> void:
-	var res := 256
+	var res := 384
 	var img := Image.create(res, res, false, Image.FORMAT_RGBA8)
-	var grass := Color(0.2, 0.37, 0.15)
-	var forest := Color(0.05, 0.11, 0.05)
-	var lane_c := Color(0.66, 0.55, 0.38)
-	var sand_c := Color(0.62, 0.56, 0.4)
-	var water_c := Color(0.2, 0.47, 0.62)
-	var stone_c := Color(0.58, 0.58, 0.6)
-	var wall_c := Color(0.07, 0.17, 0.08)
+	var jungle := Color(0.16, 0.27, 0.17)
+	var jungle2 := Color(0.13, 0.23, 0.15)
+	var lane_c := Color(0.74, 0.66, 0.5)
+	var water_c := Color(0.22, 0.55, 0.78)
+	var water_deep := Color(0.15, 0.42, 0.66)
+	var stone_c := Color(0.5, 0.52, 0.56)
+	var wall_c := Color(0.06, 0.1, 0.08)
+	var brush_c := Color(0.2, 0.42, 0.16)
+	var bridge_c := Color(0.62, 0.5, 0.36)
+	var wall := PackedByteArray()
+	wall.resize(res * res)
+	var step := extent * 2.0 / res
 	for py in res:
-		var z := -extent + (py + 0.5) * extent * 2.0 / res
+		var z := -extent + (py + 0.5) * step
 		for px in res:
-			var x := -extent + (px + 0.5) * extent * 2.0 / res
+			var x := -extent + (px + 0.5) * step
+			var p := Vector3(x, 0, z)
+			var ed := edge_sdf(x, z)
+			if ed > 0.6:
+				img.set_pixel(px, py, Color(0, 0, 0, 0))
+				continue
 			var i := _i(_px(x), _px(z), 0)
-			var c := grass
-			c = c.lerp(forest, data[i + OUTSIDE])
-			c = c.lerp(sand_c, smoothstep(0.3, 0.6, data[i + SAND]))
-			c = c.lerp(lane_c, smoothstep(0.38, 0.62, data[i + LANE]))
-			c = c.lerp(stone_c, smoothstep(0.4, 0.6, data[i + STONE]))
-			c = c.lerp(water_c, smoothstep(0.32, 0.62, data[i + WATER]))
-			c = c.lerp(wall_c, data[i + WALL])
-			c = c.lerp(Color(0.25, 0.4, 0.8), data[i + BLUE] * 0.15)
-			c = c.lerp(Color(0.8, 0.3, 0.3), data[i + RED] * 0.15)
-			c = c.darkened(minf(1.0, data[i + AO]) * 0.3)
+			var c := jungle.lerp(jungle2, clampf(_fnoise.get_noise_2d(x * 0.6, z * 0.6) * 1.5 + 0.5, 0.0, 1.0))
+			c = c.lerp(lane_c, smoothstep(0.42, 0.58, data[i + LANE]))
+			c = c.lerp(stone_c, smoothstep(0.45, 0.6, data[i + STONE]))
+			var wv := smoothstep(0.3, 0.55, data[i + WATER])
+			if wv > 0.0:
+				c = c.lerp(water_deep if MapData.in_river(p) else water_c, wv)
+			if MapData.brush_at(p) != -1:
+				c = c.lerp(brush_c, 0.85)
+			if MapData.on_bridge(p) and absf(MapData.river_coords(p).y) < 8.0:
+				c = bridge_c
+			c = c.lerp(Color(0.3, 0.5, 0.95), data[i + BLUE] * 0.35)
+			c = c.lerp(Color(0.95, 0.35, 0.32), data[i + RED] * 0.35)
+			if data[i + WALL] > 0.5 or data[i + OUTSIDE] > 0.5:
+				c = wall_c
+				wall[py * res + px] = 1
+			# soft dark rim near the map edge
+			c = c.darkened(smoothstep(-3.0, 0.6, ed) * 0.5)
+			c.a = 1.0 - smoothstep(-0.2, 0.6, ed)
 			img.set_pixel(px, py, c)
+	# lit edges on walls (top-left light) so the jungle reads like raised terrain
+	for py in range(1, res - 1):
+		for px in range(1, res - 1):
+			var k := py * res + px
+			if wall[k] == 1 and (wall[k + 1] == 0 or wall[k + res] == 0):
+				var c2 := img.get_pixel(px, py)
+				if c2.a > 0.5:
+					img.set_pixel(px, py, Color(0.3, 0.42, 0.3, c2.a))
+			elif wall[k] == 0 and (wall[k - 1] == 1 or wall[k - res] == 1):
+				var c3 := img.get_pixel(px, py)
+				img.set_pixel(px, py, c3.darkened(0.35))
 	minimap_tex = ImageTexture.create_from_image(img)

@@ -1,7 +1,12 @@
 extends Node
 ## Mouse & keyboard controls for the player's Protector.
-## Left-click: basic attack (auto-locks the nearest enemy).  Right-click: move / attack.
-## 1 2 3 4: abilities at cursor.  Ctrl+1/2/3/4: level up.
+## v0.6 (LoL-style): the enemy under the cursor is outlined in red.
+## Right-click: attack the outlined enemy, otherwise move (hold to keep moving).
+## Left-click: attack the outlined enemy, otherwise attack-move toward the cursor
+## (you walk there and hit the first enemy that comes into range).
+## 1 2 3 4: hold to aim (an indicator shows the shape and range), release to cast at the cursor.
+##   Left-click while aiming casts at once, right-click cancels. Self-casts (buffs) fire on press.
+##   Target skills must be aimed ON an enemy (no auto-lock).  Ctrl+1/2/3/4 or the "+" buttons: level up.
 ## D / F: summoner spells.  A + left-click: attack-move.  S: stop.  B: recall.
 ## P: shop.  5 (or click the "Next item" card): buy the recommended item.  Tab: scoreboard.  Y: camera lock.  Space: centre camera.  Esc: pause.
 
@@ -9,6 +14,8 @@ var game
 var attack_move_armed: bool = false
 var right_held: bool = false
 var hold_t: float = 0.0
+var hovered = null         # enemy under the cursor (outlined by the HUD)
+var aiming: int = -1       # ability slot being aimed (key held), -1 = none
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -16,9 +23,17 @@ func _ready() -> void:
 func _mouse_ground() -> Vector3:
 	return game.camera_rig.ground_at(get_viewport().get_mouse_position())
 
+## Spells aim at the cursor; Teleport can also be aimed on the minimap.
+func _spell_aim() -> Vector3:
+	var mm = game.hud.minimap_world(get_viewport().get_mouse_position())
+	if mm != null:
+		return mm
+	return _mouse_ground()
+
 func _process(delta: float) -> void:
 	if game.game_over or Global.autotest:
 		return
+	_update_hover()
 	# holding right mouse keeps updating the move order (like LoL)
 	if right_held and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
 		hold_t -= delta / maxf(0.01, Engine.time_scale)
@@ -26,8 +41,10 @@ func _process(delta: float) -> void:
 			hold_t = 0.15
 			var mp := get_viewport().get_mouse_position()
 			if not game.hud.is_over_ui(mp):
-				var u = game.unit_at_screen(mp, game.player.team)
-				if u == null:
+				if hovered != null:
+					if game.player.target != hovered:
+						game.player.cmd_attack(hovered)
+				else:
 					game.player.cmd_move(_mouse_ground())
 	else:
 		right_held = false
@@ -41,19 +58,44 @@ func _process(delta: float) -> void:
 		else:
 			game.camera_rig.peek = null
 
-## Left-click = basic attack with auto-lock: the enemy under the cursor, else the best
-## enemy near the cursor, else the best enemy near you. Nothing near: attack-move there.
+## The enemy under the cursor (generous pick radius); shown with a red outline.
+func _update_hover() -> void:
+	var mp := get_viewport().get_mouse_position()
+	hovered = null
+	if game.player.dead or game.hud.is_over_ui(mp):
+		game.hud.hovered = null
+		return
+	var u = game.unit_at_screen(mp, game.player.team, 10.0)
+	if u != null and not u.invulnerable:
+		hovered = u
+	game.hud.hovered = hovered
+
+## Left-click = attack the outlined enemy. Nothing outlined: an enemy already in your attack
+## range close to the cursor, else attack-move toward the cursor.
 func _left_attack(mp: Vector2) -> void:
 	var p: Hero = game.player
-	var u = game.unit_at_screen(mp, p.team)
-	if u != null and u.team == p.team:
-		game.hud.select_at(mp)
+	var any = game.unit_at_screen(mp, -99, 6.0)
+	if any != null and any.team == p.team:
+		game.hud.selected = any
 		return
 	var g := _mouse_ground()
-	if u == null or u.invulnerable:
-		u = game.auto_target(p, 7.0, g, true)
+	var u = game.unit_at_screen(mp, p.team, 10.0)
+	if u != null and u.invulnerable:
+		u = null
 	if u == null:
-		u = game.auto_target(p, p.get_range() + 5.0, p.flat_pos(), true)
+		# only things you can already hit, nearest the cursor (no surprise long chases)
+		var best = null
+		var bd := 6.0
+		for e in game.units:
+			if e.dead or e.team == p.team or e.untargetable or e.invulnerable or not e.visible:
+				continue
+			if p.edge_dist(e) > p.get_range() + 0.5:
+				continue
+			var d: float = e.flat_pos().distance_to(g) - (2.0 if e.kind == "hero" else 0.0)
+			if d < bd:
+				bd = d
+				best = e
+		u = best
 	if u != null:
 		p.cmd_attack(u)
 		game.hud.selected = u
@@ -69,6 +111,22 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		game.camera_rig.peek = null
 		return
+	# releasing an ability key casts it where the cursor is
+	if event is InputEventKey and not event.pressed and aiming != -1:
+		if _slot_of(event.keycode) == aiming:
+			var s := aiming
+			aiming = -1
+			_cast(s)
+		return
+	if event is InputEventMouseButton and event.pressed and aiming != -1:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			var s2 := aiming
+			aiming = -1
+			_cast(s2)
+			return
+		if event.button_index == MOUSE_BUTTON_RIGHT:
+			aiming = -1
+			return
 	if event is InputEventMouseButton and event.pressed:
 		var mp: Vector2 = event.position
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
@@ -86,6 +144,13 @@ func _unhandled_input(event: InputEvent) -> void:
 				p.cmd_move(mm)
 				game.fx.click_marker(mm, false)
 			return
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			var ls: int = game.hud.levelup_slot_at(mp)
+			if ls != -1:
+				if p.level_ability(ls):
+					game.hud.flash_slot(ls)
+					Global.sound("levelup", null, -8.0, 0.0)
+				return
 		if event.button_index == MOUSE_BUTTON_LEFT and game.hud.quick_buy_rect().has_point(mp):
 			game.hud.quick_buy()
 			return
@@ -93,9 +158,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if event.button_index == MOUSE_BUTTON_RIGHT:
 			attack_move_armed = false
-			var u = game.unit_at_screen(mp, p.team)
+			var u = game.unit_at_screen(mp, p.team, 10.0)
 			if u != null and not u.invulnerable:
 				p.cmd_attack(u)
+				game.hud.selected = u
 				game.fx.click_marker(u.flat_pos(), true)
 			else:
 				var g := _mouse_ground()
@@ -108,24 +174,20 @@ func _unhandled_input(event: InputEvent) -> void:
 			_left_attack(mp)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		var k: int = event.keycode
-		var slot := -1
-		match k:
-			KEY_1, KEY_KP_1: slot = 0
-			KEY_2, KEY_KP_2: slot = 1
-			KEY_3, KEY_KP_3: slot = 2
-			KEY_4, KEY_KP_4: slot = 3
+		var slot := _slot_of(k)
 		if slot != -1:
 			if event.ctrl_pressed:
 				if p.level_ability(slot):
 					game.hud.flash_slot(slot)
+					Global.sound("levelup", null, -8.0, 0.0)
 			else:
-				_cast(slot)
+				_start_aim(slot)
 			return
 		match k:
 			KEY_D:
-				p.cmd_spell(0, _mouse_ground())
+				p.cmd_spell(0, _spell_aim())
 			KEY_F:
-				p.cmd_spell(1, _mouse_ground())
+				p.cmd_spell(1, _spell_aim())
 			KEY_A:
 				attack_move_armed = true
 			KEY_S:
@@ -157,6 +219,35 @@ func _unhandled_input(event: InputEvent) -> void:
 				else:
 					game.hud.toggle_pause()
 
+func _slot_of(k: int) -> int:
+	match k:
+		KEY_1, KEY_KP_1: return 0
+		KEY_2, KEY_KP_2: return 1
+		KEY_3, KEY_KP_3: return 2
+		KEY_4, KEY_KP_4: return 3
+	return -1
+
+## Key pressed: check the ability can be used, then show its aim indicator until the key is released.
+func _start_aim(slot: int) -> void:
+	var p: Hero = game.player
+	aiming = -1
+	if p.dead:
+		return
+	if p.ability_ranks[slot] == 0:
+		game.hud.announce("Ability not learned yet - click the + above it (or Ctrl+%d)" % (slot + 1), Color(1, 0.7, 0.4), 1.5)
+		return
+	if p.ability_cd[slot] > 0.0:
+		Global.sound("error", null, -8.0, 0.0, 250)
+		return
+	if p.mana < p.ability_mana(slot):
+		game.hud.announce("Not enough mana", Color(0.5, 0.7, 1.0), 0.8)
+		return
+	var t: String = p.ability(slot)["type"]
+	if t in ["buff", "aoe_self"]:
+		_cast(slot)
+		return
+	aiming = slot
+
 func _cast(slot: int) -> void:
 	var p: Hero = game.player
 	if p.dead:
@@ -170,8 +261,8 @@ func _cast(slot: int) -> void:
 		game.hud.announce("Not enough mana", Color(0.5, 0.7, 1.0), 0.8)
 		return
 	var mp := get_viewport().get_mouse_position()
-	var tgt = game.unit_at_screen(mp, p.team)
+	var tgt = game.unit_at_screen(mp, p.team, 10.0)
 	if not p.cmd_cast(slot, _mouse_ground(), tgt):
 		var a: Dictionary = p.ability(slot)
 		if a["type"] in ["target", "target_dash"]:
-			game.hud.announce("No valid target in range", Color(1, 0.7, 0.4), 0.8)
+			game.hud.announce("Aim it on an enemy in range", Color(1, 0.7, 0.4), 0.8)

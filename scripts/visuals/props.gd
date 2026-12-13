@@ -254,6 +254,26 @@ static func grass_tuft() -> ArrayMesh:
 			m.add_tri(p - side, p + side, p + lean + Vector3(0, h, 0), base, base, tip)
 		return m.commit())
 
+## Tall brush grass you can hide in (v0.6): a dense clump of long blades.
+static func tall_grass() -> ArrayMesh:
+	return _cached("tallgrass", func():
+		var m := Mesher.new()
+		var base := Color(0.1, 0.22, 0.07)
+		var tip := Color(0.5, 0.68, 0.24)
+		for i in 14:
+			var a := i * 2.4 + randf() * 0.5
+			var r := randf_range(0.05, 0.45)
+			var p := Vector3(cos(a) * r, 0, sin(a) * r)
+			var side := Vector3(-sin(a), 0, cos(a)) * randf_range(0.07, 0.11)
+			var h := randf_range(1.5, 2.6)
+			var lean := Vector3(cos(a), 0, sin(a)) * randf_range(0.2, 0.55)
+			var mid := p + lean * 0.4 + Vector3(0, h * 0.55, 0)
+			var midc := base.lerp(tip, 0.55)
+			m.add_tri(p - side, p + side, mid + side * 0.6, base, base, midc)
+			m.add_tri(p - side, mid + side * 0.6, mid - side * 0.6, base, midc, midc)
+			m.add_tri(mid - side * 0.6, mid + side * 0.6, p + lean + Vector3(0, h, 0), midc, midc, tip)
+		return m.commit())
+
 ## Little five-petal flower; colour comes from the instance tint.
 static func flower() -> ArrayMesh:
 	return _cached("flower", func():

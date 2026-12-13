@@ -8,6 +8,7 @@ var font: Font
 var announcements: Array = []
 var feed_list: Array = []
 var selected = null
+var hovered = null      # enemy under the cursor (set by PlayerInput)
 var show_help: bool = true
 var flash_t: Array = [0.0, 0.0, 0.0, 0.0]
 
@@ -148,6 +149,8 @@ func quick_buy() -> void:
 		announce(why, Color(1, 0.7, 0.4), 1.2)
 
 func is_over_ui(mp: Vector2) -> bool:
+	if levelup_slot_at(mp) != -1:
+		return true
 	if _panel_rect().has_point(mp) or _stats_rect().has_point(mp) or _mm_rect().has_point(mp) or quick_buy_rect().has_point(mp):
 		return true
 	if shop_panel.visible and shop_panel.get_global_rect().has_point(mp):
@@ -175,6 +178,8 @@ var _sb_cache: Dictionary = {}
 
 func _sb(bg: Color, border: Color, radius: int, bw: int, shadow := 0) -> StyleBoxFlat:
 	var key := "%s%s%d%d%d" % [bg.to_html(), border.to_html(), radius, bw, shadow]
+	if _sb_cache.size() > 300:
+		_sb_cache.clear()
 	if not _sb_cache.has(key):
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = bg
@@ -234,6 +239,10 @@ func _team_bar_color(u) -> Color:
 func _draw_overlay() -> void:
 	if game == null or game.player == null:
 		return
+	if game.player_in_river and not game.player.dead:
+		_edge_glow(Color(0.25, 0.6, 1.0, 0.35 + 0.12 * sin(game.time * 6.0)), 90.0)
+	_draw_ground_marks()
+	_draw_aim()
 	_draw_world_bars()
 	_draw_numbers()
 	_draw_top()
@@ -252,6 +261,132 @@ func _draw_overlay() -> void:
 		_text(Vector2(0, overlay.size.y * 0.42 + 32), "You can shop while dead (P)", 18, Color(0.9, 0.9, 0.9), HORIZONTAL_ALIGNMENT_CENTER, overlay.size.x)
 	if Input.is_key_pressed(KEY_TAB) and not game.game_over:
 		_draw_scoreboard()
+
+# ================================================================== aim indicators (v0.6)
+## Projects a ground polygon (world XZ points) to the screen; returns empty if behind the camera.
+func _proj(pts: Array) -> PackedVector2Array:
+	var cam: Camera3D = game.camera_rig.cam
+	var out := PackedVector2Array()
+	for wp in pts:
+		var w: Vector3 = wp + Vector3(0, 0.12, 0)
+		if cam.is_position_behind(w):
+			return PackedVector2Array()
+		out.append(cam.unproject_position(w))
+	return out
+
+func _circle_pts(c: Vector3, r: float, n := 48) -> Array:
+	var pts: Array = []
+	for k in n:
+		var a := TAU * k / n
+		pts.append(c + Vector3(cos(a) * r, 0, sin(a) * r))
+	return pts
+
+func _shape(pts: Array, fill: Color, line: Color, w := 2.0) -> void:
+	var sp := _proj(pts)
+	if sp.size() < 3:
+		return
+	overlay.draw_colored_polygon(sp, fill)
+	sp.append(sp[0])
+	overlay.draw_polyline(sp, line, w, true)
+
+func _draw_aim() -> void:
+	var pi = game.player_input
+	if pi == null or pi.aiming == -1 or game.player.dead:
+		return
+	var p: Hero = game.player
+	var a: Dictionary = p.ability(pi.aiming)
+	var t: String = a["type"]
+	var o: Vector3 = p.flat_pos()
+	var m: Vector3 = game.camera_rig.ground_at(overlay.get_local_mouse_position())
+	m.y = 0.0
+	var to := m - o
+	var dir: Vector3 = to.normalized() if to.length() > 0.1 else p.facing
+	var rng := float(a.get("range", a.get("dist", 0.0)))
+	var fill := Color(0.45, 0.8, 1.0, 0.16)
+	var line := Color(0.65, 0.9, 1.0, 0.9)
+	# range circle
+	if rng > 0.0:
+		var rc := _proj(_circle_pts(o, rng, 64))
+		if rc.size() > 2:
+			rc.append(rc[0])
+			overlay.draw_polyline(rc, Color(1, 1, 1, 0.35), 1.5, true)
+	var side := Vector3(-dir.z, 0, dir.x)
+	match t:
+		"projectile":
+			var hw := float(a.get("width", 1.2)) * 0.8 + 0.5
+			var e := o + dir * rng
+			_shape([o + side * hw, e + side * hw, e + dir * hw * 1.4, e - side * hw, o - side * hw], fill, line)
+		"aoe_target":
+			var pt := o + dir * minf(to.length(), rng)
+			_shape(_circle_pts(pt, float(a["radius"])), fill, line)
+			if a.has("ticks") or a.has("delay"):
+				_shape(_circle_pts(pt, 0.5, 16), Color(1, 1, 1, 0.5), line, 1.0)
+		"cone":
+			var half := deg_to_rad(float(a["angle"]) * 0.5)
+			var pts: Array = [o]
+			for k in 17:
+				var ang := -half + 2.0 * half * k / 16.0
+				pts.append(o + dir.rotated(Vector3.UP, ang) * rng)
+			_shape(pts, fill, line)
+		"dash":
+			var d := float(a["dist"])
+			var hw2 := float(a.get("hit_radius", 1.0))
+			var e2: Vector3 = game.nav.last_free_along(o, o + dir * d)
+			_shape([o + side * hw2, e2 + side * hw2, e2 - side * hw2, o - side * hw2], fill, line)
+			_shape(_circle_pts(e2, 1.0, 20), Color(1, 1, 1, 0.25), line)
+		"blink":
+			var e3: Vector3 = game.nav.blink_target(o, o + dir * maxf(2.0, minf(to.length(), float(a["dist"]))))
+			_shape(_circle_pts(e3, 1.1, 20), fill, line)
+			var ln := _proj([o, e3])
+			if ln.size() == 2:
+				overlay.draw_dashed_line(ln[0], ln[1], line, 2.0, 8.0)
+		"leap":
+			var e4 := o + dir * minf(to.length(), rng)
+			_shape(_circle_pts(e4, float(a["radius"])), fill, line)
+			var ln2 := _proj([o, e4])
+			if ln2.size() == 2:
+				overlay.draw_dashed_line(ln2[0], ln2[1], line, 2.0, 8.0)
+		"target", "target_dash":
+			var tgt = hovered
+			var ok: bool = tgt != null and (not a.get("heroes_only", false) or tgt.kind == "hero") and p.edge_dist(tgt) <= rng
+			var c := Color(0.4, 1.0, 0.5, 0.9) if ok else Color(1.0, 0.4, 0.3, 0.9)
+			_shape(_circle_pts(m, 1.6, 24), Color(c.r, c.g, c.b, 0.15), c)
+			if ok:
+				_ground_ring(tgt, c, 3.5)
+
+## Coloured glow around the screen edges (river warning).
+func _edge_glow(c: Color, w: float) -> void:
+	var s := overlay.size
+	var clear := Color(c.r, c.g, c.b, 0.0)
+	var quads := [
+		[Vector2(0, 0), Vector2(s.x, 0), Vector2(s.x - w, w), Vector2(w, w)],
+		[Vector2(0, s.y), Vector2(w, s.y - w), Vector2(s.x - w, s.y - w), Vector2(s.x, s.y)],
+		[Vector2(0, 0), Vector2(w, w), Vector2(w, s.y - w), Vector2(0, s.y)],
+		[Vector2(s.x, 0), Vector2(s.x, s.y), Vector2(s.x - w, s.y - w), Vector2(s.x - w, w)]]
+	for k in 4:
+		var cols := PackedColorArray([c, clear, clear, c]) if k == 1 or k == 2 else PackedColorArray([c, c, clear, clear])
+		overlay.draw_polygon(PackedVector2Array(quads[k]), cols)
+
+## Ground outlines: red under the enemy the cursor is on, gold under your current target.
+func _draw_ground_marks() -> void:
+	var p = game.player
+	if p.target != null and is_instance_valid(p.target) and not p.target.dead and p.target.visible and p.target != hovered:
+		_ground_ring(p.target, Color(1.0, 0.8, 0.3, 0.8), 2.0)
+	if hovered != null and is_instance_valid(hovered) and not hovered.dead and hovered.visible:
+		_ground_ring(hovered, Color(1.0, 0.25, 0.2, 0.95), 3.0)
+
+func _ground_ring(u, c: Color, w: float) -> void:
+	var cam: Camera3D = game.camera_rig.cam
+	var rr: float = u.radius + 0.45
+	var pts := PackedVector2Array()
+	for k in 33:
+		var a := TAU * k / 32.0
+		var wp: Vector3 = u.position + Vector3(cos(a) * rr, 0.1, sin(a) * rr)
+		if cam.is_position_behind(wp):
+			return
+		pts.append(cam.unproject_position(wp))
+	overlay.draw_polyline(pts, Color(0, 0, 0, c.a * 0.5), w + 2.0, true)
+	overlay.draw_polyline(pts, c, w, true)
 
 func _draw_world_bars() -> void:
 	var cam: Camera3D = game.camera_rig.cam
@@ -301,16 +436,33 @@ func _draw_world_bars() -> void:
 			var nm: String = "You" if u == game.player else u.display_name
 			_text(Vector2(r.position.x - 20, r.position.y - 6), nm, 14, Color(1, 1, 1), HORIZONTAL_ALIGNMENT_CENTER, w + 40)
 			var status := ""
-			if u.stun_t > 0.0:
+			var sc := Color(1, 0.8, 0.3)
+			if u.knock_t > 0.0:
+				status = "KNOCKED UP"
+			elif u.stun_t > 0.0:
 				status = "STUNNED"
 			elif u.root_t > 0.0:
 				status = "ROOTED"
+			elif u.silence_t > 0.0:
+				status = "SILENCED"
+				sc = Color(0.8, 0.6, 1.0)
+			elif u.b("unstoppable") > 0.0:
+				status = "UNSTOPPABLE"
+				sc = Color(1, 0.95, 0.6)
+			elif u.cc_shield_t > 0.0:
+				status = "CC immune"
+				sc = Color(0.85, 0.95, 1.0)
 			elif u.slow_amount() > 0.0:
 				status = "slowed"
+			if u.brush != -1 and (u.team == game.player.team) and status == "":
+				status = "hidden in brush"
+				sc = Color(0.6, 1.0, 0.6)
 			if status != "":
-				_text(Vector2(r.position.x - 20, r.end.y + 20), status, 13, Color(1, 0.8, 0.3), HORIZONTAL_ALIGNMENT_CENTER, w + 40)
+				_text(Vector2(r.position.x - 20, r.end.y + 20), status, 13, sc, HORIZONTAL_ALIGNMENT_CENTER, w + 40)
 			if u.recall_t > 0.0:
 				_bar(Rect2(r.position.x, r.end.y + 24, w, 4), 1.0 - u.recall_t / 6.0, Color(0.5, 0.8, 1.0))
+			if u.tp_t > 0.0:
+				_bar(Rect2(r.position.x, r.end.y + 24, w, 4), 1.0 - u.tp_t / Hero.TELEPORT_CHANNEL, Color(0.7, 0.55, 1.0))
 		elif u.structure:
 			if u.invulnerable:
 				_text(Vector2(r.position.x, r.position.y - 4), "Protected", 12, Color(0.8, 0.8, 0.9), HORIZONTAL_ALIGNMENT_CENTER, w)
@@ -388,38 +540,84 @@ func _draw_announcements() -> void:
 
 func _draw_minimap() -> void:
 	var r := _mm_rect()
-	_box(r.grow(5), Color(0.05, 0.07, 0.06, 0.95))
+	# frame: soft shadow, dark rounded backing, gold rim
+	overlay.draw_style_box(_sb(Color(0.03, 0.04, 0.05, 0.92), Color(0.75, 0.62, 0.35, 0.95), 16, 2, 8), r.grow(7))
 	if game.world != null and game.world.minimap_tex != null:
-		# painted from the same terrain data as the 3D ground
 		overlay.draw_texture_rect(game.world.minimap_tex, r, false)
 	else:
 		overlay.draw_rect(r, Color(0.13, 0.24, 0.12))
+	var pt: int = game.player.team
+	# fountains
 	for t in [0, 1]:
 		var fc := Global.team_color(t)
-		overlay.draw_circle(_to_mm(MapData.fountain_pos(t)), 9, Color(fc.r, fc.g, fc.b, 0.35))
+		var fp := _to_mm(MapData.fountain_pos(t))
+		overlay.draw_circle(fp, 8.0, Color(fc.r, fc.g, fc.b, 0.3), true, -1.0, true)
+		overlay.draw_arc(fp, 8.0, 0, TAU, 24, Color(fc.r, fc.g, fc.b, 0.8), 1.5, true)
+	# jungle camps and bosses
 	for camp in game.camps:
-		if not camp["alive"].is_empty():
-			var big: bool = camp["type"] in ["drake", "colossus"]
-			overlay.draw_circle(_to_mm(camp["pos"]), 5.0 if big else 3.0, Color(1, 0.8, 0.3) if not big else Color(0.8, 0.5, 1.0))
+		var cp := _to_mm(camp["pos"])
+		var big: bool = camp["type"] in ["drake", "colossus"]
+		var up: bool = not camp["alive"].is_empty()
+		if big:
+			var bc := Color(0.75, 0.5, 1.0) if camp["type"] == "colossus" else Color(0.45, 0.85, 1.0)
+			if not up:
+				bc = Color(0.35, 0.35, 0.4)
+			var dia := PackedVector2Array([cp + Vector2(0, -7), cp + Vector2(7, 0), cp + Vector2(0, 7), cp + Vector2(-7, 0)])
+			overlay.draw_colored_polygon(dia, Color(0.05, 0.05, 0.08, 0.9))
+			var dia2 := PackedVector2Array([cp + Vector2(0, -5), cp + Vector2(5, 0), cp + Vector2(0, 5), cp + Vector2(-5, 0)])
+			overlay.draw_colored_polygon(dia2, bc)
+			if not up and camp["respawn_at"] > 0.0:
+				_text(cp + Vector2(-20, 19), str(int(ceil(camp["respawn_at"] - game.time))), 10, Color(0.85, 0.85, 0.9), HORIZONTAL_ALIGNMENT_CENTER, 40)
+		elif up:
+			overlay.draw_circle(cp, 3.6, Color(0.05, 0.05, 0.05, 0.9), true, -1.0, true)
+			overlay.draw_circle(cp, 2.6, Color(1.0, 0.78, 0.3), true, -1.0, true)
+	# minions
 	for u in game.units:
-		if u.dead or not u.visible:
+		if u.dead or not u.visible or u.kind != "minion":
 			continue
-		if u.kind == "minion":
-			overlay.draw_rect(Rect2(_to_mm(u.position) - Vector2(1.5, 1.5), Vector2(3, 3)), Global.team_color(u.team).lightened(0.2))
-	for s in game.structures:
-		var c := Global.team_color(s.team) if not s.dead else Color(0.25, 0.25, 0.25)
-		var sz := 7.0 if s.kind == "tower" else 11.0
-		overlay.draw_rect(Rect2(_to_mm(s.position) - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), c)
-		overlay.draw_rect(Rect2(_to_mm(s.position) - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), Color(0, 0, 0, 0.7), false, 1.0)
+		var mc := Global.team_color(u.team).lightened(0.25)
+		overlay.draw_rect(Rect2(_to_mm(u.position) - Vector2(1.6, 1.6), Vector2(3.2, 3.2)), mc)
+	# towers and cores
+	for st in game.structures:
+		var sp := _to_mm(st.position)
+		var tcol := Global.team_color(st.team)
+		if st.dead:
+			overlay.draw_line(sp - Vector2(3, 3), sp + Vector2(3, 3), Color(0.5, 0.5, 0.5), 1.5)
+			overlay.draw_line(sp - Vector2(3, -3), sp + Vector2(3, -3), Color(0.5, 0.5, 0.5), 1.5)
+			continue
+		if st.kind == "core":
+			var hex := PackedVector2Array()
+			for k in 6:
+				hex.append(sp + Vector2.from_angle(TAU * k / 6.0 + PI / 6.0) * 8.5)
+			overlay.draw_colored_polygon(hex, Color(0.03, 0.03, 0.05))
+			var hex2 := PackedVector2Array()
+			for k in 6:
+				hex2.append(sp + Vector2.from_angle(TAU * k / 6.0 + PI / 6.0) * 6.5)
+			overlay.draw_colored_polygon(hex2, tcol)
+		else:
+			# turret: dark disc, team ring, bright core; a red ring while it shoots you
+			overlay.draw_circle(sp, 5.8, Color(0.03, 0.03, 0.05), true, -1.0, true)
+			overlay.draw_circle(sp, 4.3, tcol, true, -1.0, true)
+			overlay.draw_circle(sp, 1.8, tcol.lightened(0.6), true, -1.0, true)
+			if st.target == game.player:
+				overlay.draw_arc(sp, 8.0, 0, TAU, 20, Color(1, 0.2, 0.15), 2.0, true)
+	# Protectors: round portraits with an initial, ringed in team colour
 	for h in game.heroes:
 		if h.dead or not h.visible:
 			continue
-		var p := _to_mm(h.position)
-		overlay.draw_circle(p, 7.0, Color(0, 0, 0, 0.8))
-		overlay.draw_circle(p, 5.5, Global.team_color(h.team))
+		var hp := _to_mm(h.position)
+		var ring: Color = Global.team_color(h.team)
 		if h == game.player:
-			overlay.draw_arc(p, 8.5, 0, TAU, 20, Color(1, 1, 0.4), 2.0)
-	# camera view
+			ring = Color(1.0, 0.86, 0.35)
+		overlay.draw_circle(hp, 10.5, Color(0, 0, 0, 0.75), true, -1.0, true)
+		overlay.draw_circle(hp, 9.0, ring, true, -1.0, true)
+		overlay.draw_circle(hp, 7.2, h.pdata["color"].darkened(0.1), true, -1.0, true)
+		_text(hp + Vector2(-10, 4.5), h.display_name.substr(0, 1), 12, Color(1, 1, 1), HORIZONTAL_ALIGNMENT_CENTER, 20)
+		if h.tp_t > 0.0 and h.tp_target != null and is_instance_valid(h.tp_target):
+			var tp := _to_mm(h.tp_target.position)
+			overlay.draw_dashed_line(hp, tp, Color(0.8, 0.65, 1.0, 0.9), 1.5, 4.0)
+			overlay.draw_arc(tp, 6.0 + 2.0 * sin(game.time * 8.0), 0, TAU, 16, Color(0.8, 0.65, 1.0), 1.5, true)
+	# camera view (trapezoid), clipped to the minimap
 	var vs := overlay.size
 	var corners := [Vector2(0, 0), Vector2(vs.x, 0), Vector2(vs.x, vs.y), Vector2(0, vs.y), Vector2(0, 0)]
 	var poly := PackedVector2Array()
@@ -427,11 +625,25 @@ func _draw_minimap() -> void:
 		var g: Vector3 = game.camera_rig.ground_at(c2)
 		var mp := _to_mm(g)
 		poly.append(Vector2(clampf(mp.x, r.position.x, r.end.x), clampf(mp.y, r.position.y, r.end.y)))
-	overlay.draw_polyline(poly, Color(1, 1, 1, 0.7), 1.0)
-
+	overlay.draw_polyline(poly, Color(1, 1, 1, 0.85), 1.5, true)
 func _ability_rect(i: int) -> Rect2:
 	var r := _panel_rect()
 	return Rect2(r.position.x + 140.0 + i * 70.0, r.position.y + 18.0, 62.0, 62.0)
+
+## The "+" button that levels up ability i (only shown while you can level it).
+func levelup_rect(i: int) -> Rect2:
+	var ar := _ability_rect(i)
+	return Rect2(ar.position.x + ar.size.x * 0.5 - 17.0, ar.position.y - 36.0, 34.0, 28.0)
+
+## Which "+" button is under the mouse (-1 if none).
+func levelup_slot_at(mp: Vector2) -> int:
+	var p: Hero = game.player
+	if p == null or p.skill_points <= 0 or p.dead:
+		return -1
+	for i in 4:
+		if p.can_level(i) and levelup_rect(i).grow(4.0).has_point(mp):
+			return i
+	return -1
 
 func _spell_rect(i: int) -> Rect2:
 	var r := _panel_rect()
@@ -486,15 +698,36 @@ func _draw_bottom() -> void:
 		for k in p.max_rank(i):
 			var pip := Rect2(ar.position.x + 4 + k * 14.0, ar.end.y + 3, 11, 4)
 			overlay.draw_rect(pip, Color(1, 0.85, 0.3) if k < rank else Color(0.3, 0.3, 0.3))
-		if p.can_level(i):
-			_text(Vector2(ar.position.x, ar.position.y - 4), "+ Ctrl+" + SLOT_KEYS[i], 13, Color(1, 0.95, 0.3), HORIZONTAL_ALIGNMENT_CENTER, ar.size.x)
 		if ar.has_point(mp):
 			hover = i
+	# v0.6: unspent skill points -> big pulsing "+" buttons above the abilities you can level
+	if p.skill_points > 0 and not p.dead:
+		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.008)
+		var any := false
+		for i in 4:
+			if not p.can_level(i):
+				continue
+			any = true
+			var lr := levelup_rect(i)
+			var hov := lr.has_point(mp)
+			var gold := Color(1.0, 0.82, 0.25).lerp(Color(1, 1, 0.7), pulse * 0.6)
+			overlay.draw_style_box(_sb(Color(0, 0, 0, 0), Color(1, 0.85, 0.3, 0.25 + 0.35 * pulse), 9, 3), lr.grow(3.0 + pulse * 3.0))
+			overlay.draw_style_box(_sb(gold if hov else gold.darkened(0.15), Color(0.35, 0.22, 0.02), 8, 2, 4), lr)
+			var c := lr.get_center()
+			overlay.draw_rect(Rect2(c.x - 9, c.y - 2.5, 18, 5), Color(0.25, 0.12, 0.0))
+			overlay.draw_rect(Rect2(c.x - 2.5, c.y - 9, 5, 18), Color(0.25, 0.12, 0.0))
+			var ar2 := _ability_rect(i)
+			overlay.draw_style_box(_sb(Color(0, 0, 0, 0), Color(1, 0.85, 0.3, 0.5 + 0.5 * pulse), 7, 2), ar2.grow(4.0))
+		if any:
+			var txt := "Skill point ready!  Click  +  (or Ctrl + 1-4)" if p.skill_points == 1 else "%d skill points ready!  Click  +  (or Ctrl + 1-4)" % p.skill_points
+			var tr := Rect2(r.position.x + 130, r.position.y - 66, 300, 26)
+			overlay.draw_style_box(_sb(Color(0.08, 0.06, 0.02, 0.85), Color(1, 0.8, 0.3, 0.6 + 0.4 * pulse), 8, 1), tr)
+			_text(Vector2(tr.position.x, tr.position.y + 18), txt, 14, Color(1, 0.9, 0.45), HORIZONTAL_ALIGNMENT_CENTER, tr.size.x)
 	# summoner spells
 	for i in 2:
 		var sr := _spell_rect(i)
 		var sp: String = p.spells[i]
-		var sc: Color = {"flash": Color(0.85, 0.75, 0.2), "heal": Color(0.3, 0.75, 0.35), "smite": Color(0.85, 0.5, 0.15)}[sp]
+		var sc: Color = {"flash": Color(0.85, 0.75, 0.2), "heal": Color(0.3, 0.75, 0.35), "smite": Color(0.85, 0.5, 0.15), "teleport": Color(0.6, 0.45, 0.95)}[sp]
 		_box(sr.grow(2.0), sc.darkened(0.3))
 		Icons.draw_icon(overlay, "spell:" + sp, sr.grow(-2.0))
 		if p.spell_cd[i] > 0.0:
@@ -545,8 +778,6 @@ func _draw_bottom() -> void:
 		ly += 14.5
 	# buffs
 	# row 1 above the panel: skill points (left) ; row 2: active buffs ; row 3: recall bar
-	if p.skill_points > 0:
-		_text(Vector2(r.position.x + 140, r.position.y - 26), "%d skill point%s - press Ctrl+1/2/3/4" % [p.skill_points, "s" if p.skill_points > 1 else ""], 15, Color(1, 0.95, 0.3))
 	var bx := r.position.x
 	for bf in p.buffs:
 		var txt := "%s %ds" % [bf["name"], int(ceil(bf["t"]))]
@@ -614,6 +845,12 @@ func _ability_tooltip(i: int) -> void:
 		lines.append("Stun: %.1fs" % float(Abilities.val(a, "stun", rank)))
 	if a.has("root"):
 		lines.append("Root: %.1fs" % float(Abilities.val(a, "root", rank)))
+	if a.has("knockup"):
+		lines.append("Knock-up: %.1fs (tenacity does not shorten it)" % float(Abilities.val(a, "knockup", rank)))
+	if a.has("silence"):
+		lines.append("Silence: %.1fs" % float(Abilities.val(a, "silence", rank)))
+	if a.has("unstoppable"):
+		lines.append("Unstoppable: %.1fs (immune to crowd control)" % float(a["unstoppable"]))
 	lines.append("Cooldown: %.1fs   Mana: %d" % [p.ability_cooldown(i, rank), int(Abilities.val(a, "mana", rank, 0))])
 	var title := "%s  [%s]  rank %d/%d" % [a["name"], SLOT_KEYS[i], p.ability_ranks[i], p.max_rank(i)]
 	if i == 3:
@@ -648,11 +885,13 @@ func _draw_selected() -> void:
 
 func _draw_help() -> void:
 	var lines := [
-		"Left-click: basic attack (auto-locks)",
-		"Right-click: move / attack",
-		"1 2 3 4: abilities at the mouse",
-		"Ctrl+1/2/3/4: level up an ability",
-		"D: Flash    F: Heal / Smite",
+		"Right-click: move, or attack the red-outlined enemy",
+		"Left-click: attack outlined enemy / attack-move",
+		"1 2 3 4: hold to aim, release to cast",
+		"  (left-click casts now, right-click cancels)",
+		"Click + or Ctrl+1/2/3/4: level up an ability",
+		"D: Flash    F: Heal / Smite / Teleport",
+		"River water hurts: cross on the bridges",
 		"S: stop    B: recall    P: shop (anywhere)",
 		"5: buy the recommended next item",
 		"Tab: scores   Y: camera lock   Space: centre",

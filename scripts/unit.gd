@@ -48,10 +48,18 @@ var _last_pos: Vector3 = Vector3.ZERO
 var hit_hero_t: float = -100.0         # last time this unit damaged an enemy hero
 var last_hero_attacker = null
 var last_hero_attacker_t: float = -100.0
+var brush: int = -1                    # index of the brush this unit stands in (v0.6), -1 = none
+var reveal_t: float = -100.0           # last attack / cast (reveals you in brush briefly)
 
 # --- status effects
 var stun_t: float = 0.0
 var root_t: float = 0.0
+var knock_t: float = 0.0       # knocked up (airborne): like a stun, tenacity does not shorten it
+var knock_total: float = 0.0
+var silence_t: float = 0.0     # cannot cast abilities
+var cc_shield_t: float = 0.0   # v0.6: short CC immunity after a long hard CC (no endless chain stuns)
+var hard_cc_acc: float = 0.0
+var tenacity: float = 0.0
 var slows: Array = []      # [amount, time]
 var shields: Array = []    # [amount, time]
 var buffs: Array = []      # {name, stats, t}
@@ -119,12 +127,22 @@ func slow_amount() -> float:
 	return s
 
 func get_ms() -> float:
-	if stun_t > 0.0 or root_t > 0.0:
+	if stun_t > 0.0 or root_t > 0.0 or knock_t > 0.0:
 		return 0.0
 	return maxf(1.5, (move_speed + b("ms")) * (1.0 - slow_amount()))
 
 func can_act() -> bool:
-	return not dead and stun_t <= 0.0
+	return not dead and stun_t <= 0.0 and knock_t <= 0.0
+
+## Immune to crowd control right now? (structures, Unstoppable buffs, post-CC immunity)
+func is_cc_immune() -> bool:
+	return cc_immune or cc_shield_t > 0.0 or b("unstoppable") > 0.0
+
+func get_tenacity() -> float:
+	return minf(0.6, tenacity + b("ten"))
+
+func hard_ccd() -> bool:
+	return stun_t > 0.0 or knock_t > 0.0
 
 func shield_total() -> float:
 	var s := 0.0
@@ -140,8 +158,27 @@ func update_status(delta: float) -> void:
 	if position.distance_squared_to(_last_pos) < 100.0:
 		vel = (position - _last_pos) / maxf(delta, 0.0001)
 	_last_pos = position
+	var was_hard := hard_ccd()
 	stun_t = maxf(0.0, stun_t - delta)
 	root_t = maxf(0.0, root_t - delta)
+	silence_t = maxf(0.0, silence_t - delta)
+	cc_shield_t = maxf(0.0, cc_shield_t - delta)
+	if knock_t > 0.0:
+		knock_t = maxf(0.0, knock_t - delta)
+		if not dashing:
+			var kp := 1.0 - knock_t / maxf(0.01, knock_total)
+			position.y = sin(kp * PI) * 2.2
+			if knock_t <= 0.0:
+				position.y = 0.0
+	if was_hard:
+		hard_cc_acc += delta
+		if not hard_ccd():
+			# a long hard CC (1.5 s+ in a row) earns a moment of CC immunity
+			if hard_cc_acc >= 1.5 and kind == "hero":
+				cc_shield_t = 1.0
+				if game:
+					game.fx.ring(flat_pos(), 1.3, Color(1, 1, 1), 0.4)
+			hard_cc_acc = 0.0
 	attack_cd -= delta
 	for i in range(slows.size() - 1, -1, -1):
 		slows[i][1] -= delta
@@ -232,21 +269,44 @@ func _rebuild_bonus() -> void:
 			bonus[k] = float(bonus.get(k, 0.0)) + float(bf["stats"][k])
 
 func apply_stun(t: float) -> void:
-	if cc_immune or dead:
+	if is_cc_immune() or dead:
 		return
-	stun_t = maxf(stun_t, t)
+	stun_t = maxf(stun_t, t * (1.0 - get_tenacity()))
 	_on_cc()
 
 func apply_root(t: float) -> void:
-	if cc_immune or dead:
+	if is_cc_immune() or dead:
 		return
-	root_t = maxf(root_t, t)
+	root_t = maxf(root_t, t * (1.0 - get_tenacity()))
 	_on_cc()
 
 func apply_slow(amount: float, t: float) -> void:
-	if cc_immune or dead:
+	if is_cc_immune() or dead:
 		return
-	slows.append([amount, t])
+	slows.append([amount, t * (1.0 - get_tenacity())])
+
+## Knock-up: thrown into the air, cannot move, attack or cast. Tenacity does not reduce it.
+func apply_knockup(t: float) -> void:
+	if is_cc_immune() or dead or structure:
+		return
+	knock_t = maxf(knock_t, t)
+	knock_total = knock_t
+	_on_cc()
+
+## Silence: can still move and attack, but not cast abilities.
+func apply_silence(t: float) -> void:
+	if is_cc_immune() or dead:
+		return
+	silence_t = maxf(silence_t, t * (1.0 - get_tenacity()))
+	_on_cc()
+
+## Removes slows and roots (and optionally stuns/silences).
+func cleanse(hard := false) -> void:
+	slows.clear()
+	root_t = 0.0
+	if hard:
+		stun_t = 0.0
+		silence_t = 0.0
 
 func add_shield(amount: float, t: float) -> void:
 	shields.append([amount, t])
@@ -277,9 +337,24 @@ func take_damage(amount: float, dtype: String, source, show_number := true) -> f
 		dmg *= 1.0 + maxf(0.0, game.time / 60.0 - 2.0) * 0.32
 		if source != null and is_instance_valid(source) and source.kind == "minion":
 			dmg *= 1.5
+	# v0.6: minions hit Protectors softer and fall faster to them (towers unchanged)
+	if source != null and is_instance_valid(source):
+		if source.kind == "minion" and kind == "hero":
+			dmg *= 0.6
+		elif source.kind == "hero" and kind == "minion":
+			dmg *= 1.35
+	# tenacity-style damage reduction from buffs (e.g. Unstoppable ults)
+	if b("dr") > 0.0:
+		dmg *= 1.0 - minf(0.6, b("dr"))
 	# underdog bonus: lower-level Protectors hit higher-level ones harder (+6% per level, max +25%)
 	if kind == "hero" and source != null and is_instance_valid(source) and source.kind == "hero" and source.level < self.get("level"):
 		dmg *= 1.0 + minf(0.25, 0.06 * (int(self.get("level")) - source.level))
+	# v0.6 Vanguard passive "Bulwark": 10% less damage from Protectors, and a Stalker needs a
+	# real lead (2+ levels or 600+ more gold) to bully a Vanguard (another 18% less otherwise).
+	if kind == "hero" and self.get("role") == "vanguard" and source != null and is_instance_valid(source) and source.kind == "hero":
+		dmg *= 0.9
+		if source.role == "stalker" and source.level < int(self.get("level")) + 2 and source.total_gold < float(self.get("total_gold")) + 600.0:
+			dmg *= 0.82
 	var total := dmg
 	# shields soak first
 	for sh in shields:
@@ -331,6 +406,7 @@ func attack_tick() -> bool:
 
 func perform_attack(t) -> void:
 	anim_t = 0.25
+	reveal_t = game.time
 	if model and not structure:
 		var tw := create_tween().set_parallel(true)
 		var fwd := facing * 0.5

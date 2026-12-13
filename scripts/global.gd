@@ -32,6 +32,8 @@ var autotest := false
 var result := {}
 var shot_path := ""        # --shot=<file.png>: save a screenshot after shot_time game-seconds, then quit
 var shot_time := 40.0
+var shot_at := Vector3.ZERO       # --shot-at=x,z: start the player there (for screenshots)
+var shot_at_set := false
 var start_now := false     # --play: skip the menu
 var debug_lanes := false  # --lanes: print how far each lane has pushed (autotest)
 var uitest := false        # --uitest: scripted test of the player controls
@@ -54,6 +56,10 @@ func _ready() -> void:
 			start_now = true
 		if a.begins_with("--shot-time="):
 			shot_time = float(a.substr(12))
+		if a.begins_with("--shot-at="):
+			var xz := a.substr(10).split(",")
+			shot_at = Vector3(float(xz[0]), 0, float(xz[1]))
+			shot_at_set = true
 		if a.begins_with("--role="):
 			player_role = a.substr(7)
 		if a.begins_with("--protector="):

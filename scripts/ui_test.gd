@@ -8,6 +8,9 @@ var t: float = 0.0
 var fails: Array = []
 var _enemy = null
 var _want: String = ""
+var _tower = null
+var _foe = null
+var _foe_ctrl = null
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -167,5 +170,87 @@ func _process(delta: float) -> void:
 			game.hud.select_at(_screen_of(p.position + Vector3(0, 1, 0)))
 			_check(game.hud.selected == p, "clicking a unit selects it")
 		30:
+			# v0.6: the "+" button above an ability levels it up
+			if p.dead:
+				p.respawn()
+			p.hp = p.max_hp
+			p.teleport(MapData.fountain_pos(p.team))
+			game.camera_rig.snap_to(p.flat_pos())
+			p.skill_points += 1
+			_click(game.hud.levelup_rect(1).get_center(), MOUSE_BUTTON_LEFT)
+		31:
+			_check(p.ability_ranks[1] == 1, "clicking + above ability 2 levels it up")
+			# tower aggro: an allied minion is tanking, then we hit an enemy Protector under its tower
+			for st in game.structures:
+				if st.team != p.team and st.kind == "tower" and st.lane == "mid" and st.tier == 1:
+					_tower = st
+			for h in game.heroes:
+				if h.team != p.team:
+					_foe = h
+					break
+			if _foe.dead:
+				_foe.respawn()
+			var tp: Vector3 = _tower.flat_pos()
+			var m := Minion.new()
+			m.init_minion(game, p.team, "melee", "mid", 0.0)
+			m.position = tp + Vector3(-3, 0, 3)
+			game.add_unit(m)
+			_foe.teleport(tp + Vector3(3, 0, -3))
+			_foe.stun_t = 2.0
+			p.teleport(tp + Vector3(-6, 0, 6))
+			p.cmd_stop()
+			p.invulnerable = true
+			_tower.target = m
+		32:
+			if p.dead:
+				p.respawn()
+				print("[uitest] info: player had died")
+			_foe.take_damage(5.0, "phys", p)
+		33:
+			if p.dead:
+				p.respawn()
+				print("[uitest] info: player had died")
+			_check(_tower.target == p, "tower switches to a Protector who hits an enemy Protector under it (even with minions)")
+			p.invulnerable = false
+			p.teleport(Vector3(-8, 0, -8))   # river, away from the bridges
+			p.cmd_stop()
+			p.hp = p.max_hp
+		34:
+			if p.dead:
+				p.respawn()
+				print("[uitest] info: player had died")
+			_check(p.hp < p.max_hp - 5.0, "standing in the river hurts (%d/%d)" % [int(p.hp), int(p.max_hp)])
+			p.teleport(MapData.bridge_center(-24.0))
+			p.cmd_stop()
+			p.hp = p.max_hp
+		35:
+			if p.dead:
+				p.respawn()
+				print("[uitest] info: player had died")
+			_check(p.hp >= p.max_hp - 1.0, "the new side bridge is safe")
+			# brush: an enemy hiding in tall grass is invisible until you step in
+			var b: Array = MapData.all_brush()[0]
+			_foe_ctrl = _foe.controller
+			_foe.controller = null
+			_foe.cmd_stop()
+			_foe.teleport(Vector3(b[0], 0, b[1]))
+			_foe.reveal_t = -100.0
+			p.teleport(Vector3(b[0], 0, b[1] + b[3] * 0.5 + 6.0))
+			p.cmd_stop()
+		36:
+			if p.dead:
+				p.respawn()
+				print("[uitest] info: player had died")
+			_check(not _foe.visible, "an enemy in brush is hidden")
+			var b2: Array = MapData.all_brush()[0]
+			p.teleport(Vector3(b2[0], 0, b2[1] + b2[3] * 0.5 - 1.0))
+			p.cmd_stop()
+		37:
+			if p.dead:
+				p.respawn()
+				print("[uitest] info: player had died")
+			_check(_foe.visible, "stepping into the same brush reveals them")
+			_foe.controller = _foe_ctrl
+		38:
 			print("[uitest] done, %d failure(s)" % fails.size())
 			get_tree().quit()

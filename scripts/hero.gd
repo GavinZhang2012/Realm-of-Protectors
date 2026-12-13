@@ -7,7 +7,9 @@ const SPELLS := {
 	"flash": {"name": "Flash", "cd": 100.0, "desc": "Teleport a short distance toward the cursor."},
 	"heal": {"name": "Heal", "cd": 80.0, "desc": "Restore health and gain a burst of speed."},
 	"smite": {"name": "Smite", "cd": 40.0, "desc": "Deal true damage to a monster or minion near the cursor."},
+	"teleport": {"name": "Teleport", "cd": 150.0, "desc": "Vanguards only. Channel for 3.5 seconds, then teleport to the allied tower, minion or Protector nearest the cursor (works on the minimap too). Crowd control interrupts it."},
 }
+const TELEPORT_CHANNEL := 3.5
 
 var pid: String = ""
 var pdata: Dictionary
@@ -31,6 +33,8 @@ var assists: int = 0
 var cs: int = 0
 var respawn_t: float = 0.0
 var recall_t: float = 0.0
+var tp_t: float = 0.0            # Teleport channel time left
+var tp_target = null
 var empower_dmg: float = 0.0
 var empower_t: float = 0.0
 var cdr: float = 0.0
@@ -61,6 +65,8 @@ func init_hero(g, t: int, protector_id: String, assigned_lane: String) -> void:
 	bar_height = 4.3
 	if role == "stalker":
 		spells = ["flash", "smite"]
+	elif role == "vanguard":
+		spells = ["flash", "teleport"]
 	fountain = MapData.fountain_pos(t)
 	model = Models.hero(pdata, t)
 	model.scale = Vector3.ONE * 1.35
@@ -99,6 +105,7 @@ func recalc(first := false) -> void:
 	on_hit_magic = item_stat("onhit")
 	monster_bonus = item_stat("monster")
 	cdr = item_stat("cdr")
+	tenacity = item_stat("ten") + (0.15 if role == "vanguard" else 0.0)
 	hp_regen = bs["hp_regen"] * (1.0 + lv * 0.1) + item_stat("hp_regen")
 	mana_regen = bs["mana_regen"] * (1.0 + lv * 0.08) + item_stat("mana_regen")
 	if not first:
@@ -266,7 +273,9 @@ func attack_bonus(t) -> float:
 
 func take_damage(amount: float, dtype: String, source, show_number := true) -> float:
 	if recall_t > 0.0 and amount > 0.0 and not invulnerable:
-		cancel_recall()
+		recall_t = 0.0
+		if is_player:
+			game.hud.announce("Recall cancelled", Color(1, 0.6, 0.6), 0.8)
 	if source != null and is_instance_valid(source) and source.kind == "hero" and source.team != team:
 		damage_log[source] = game.time
 	return super.take_damage(amount, dtype, source, show_number)
@@ -305,6 +314,8 @@ func respawn() -> void:
 	game.fx.level_up(flat_pos())
 	stun_t = 0.0
 	root_t = 0.0
+	knock_t = 0.0
+	silence_t = 0.0
 	damage_log.clear()
 	if is_player:
 		game.camera_rig.snap_to(flat_pos())
@@ -318,6 +329,11 @@ func assist_heroes(window := 12.0) -> Array:
 
 # ------------------------------------------------------------------ commands
 func cancel_recall() -> void:
+	if tp_t > 0.0:
+		tp_t = 0.0
+		tp_target = null
+		if is_player:
+			game.hud.announce("Teleport cancelled", Color(1, 0.6, 0.6), 0.8)
 	if recall_t > 0.0:
 		recall_t = 0.0
 		if is_player:
@@ -374,7 +390,7 @@ func ability_mana(slot: int) -> float:
 	return float(Abilities.val(abilities[slot], "mana", r, 0.0))
 
 func can_cast(slot: int) -> bool:
-	return not dead and can_act() and not dashing and ability_ranks[slot] > 0 and ability_cd[slot] <= 0.0 and mana >= ability_mana(slot)
+	return not dead and can_act() and silence_t <= 0.0 and not dashing and ability_ranks[slot] > 0 and ability_cd[slot] <= 0.0 and mana >= ability_mana(slot)
 
 func cmd_cast(slot: int, aim: Vector3, tgt = null) -> bool:
 	if not can_cast(slot):
@@ -385,6 +401,7 @@ func cmd_cast(slot: int, aim: Vector3, tgt = null) -> bool:
 	if not Abilities.cast(self, slot, aim, tgt):
 		return false
 	cancel_recall()
+	reveal_t = game.time
 	mana -= cost
 	ability_cd[slot] = ability_cooldown(slot, ability_ranks[slot])
 	return true
@@ -434,9 +451,71 @@ func cmd_spell(i: int, aim: Vector3) -> bool:
 			game.fx.beam(p + Vector3(0, 3, 0), best.flat_pos() + Vector3(0, 1, 0), Color(1, 0.8, 0.3))
 			game.fx.blast(best.flat_pos(), 2.5, Color(1, 0.7, 0.3))
 			best.take_damage(smite_damage(), "true", self)
+		"teleport":
+			var dest = teleport_target_near(aim)
+			if dest == null:
+				if is_player:
+					game.hud.announce("Teleport needs an allied tower, minion or Protector at the cursor", Color(1, 0.7, 0.4), 1.4)
+					Global.sound("error", null, -6.0, 0.0, 250)
+				return false
+			cancel_recall()
+			target = null
+			attack_move = false
+			clear_path()
+			tp_t = TELEPORT_CHANNEL
+			tp_target = dest
+			var tc := Color(0.7, 0.55, 1.0)
+			game.fx.ring(p, 1.8, tc, TELEPORT_CHANNEL)
+			game.fx.aura(self, tc, TELEPORT_CHANNEL, func(): return tp_t > 0.0)
+			game.fx.ring(dest.flat_pos(), 2.4, tc, TELEPORT_CHANNEL)
+			game.fx.telegraph(dest.flat_pos(), 2.4, tc, TELEPORT_CHANNEL)
+			Global.sound("recall", p, -1.0, 0.0)
+			if dest.kind == "hero" and dest.is_player and not is_player:
+				game.hud.feed("%s is teleporting to you!" % display_name, Global.team_color(team).lightened(0.3))
+			spell_cd[i] = SPELLS[sp]["cd"]
+			return true
 	cancel_recall()
 	spell_cd[i] = SPELLS[sp]["cd"]
 	return true
+
+## Best allied unit to Teleport to near a point (towers, minions, Protectors; not yourself).
+func teleport_target_near(aim: Vector3, r := 9.0):
+	var best = null
+	var bs := 1e9
+	for u in game.units:
+		if u.dead or u.team != team or u == self or u.kind == "core" or u.kind == "monster":
+			continue
+		if u.kind == "tower" and u.invulnerable and u.hp <= 0.0:
+			continue
+		var d: float = u.flat_pos().distance_to(aim)
+		if d > r + u.radius:
+			continue
+		var score := d - (2.0 if u.kind == "tower" else 0.0)
+		if score < bs:
+			bs = score
+			best = u
+	return best
+
+func _finish_teleport() -> void:
+	var dest = tp_target
+	tp_target = null
+	if dest == null or not is_instance_valid(dest) or dest.dead:
+		spell_cd[spells.find("teleport")] *= 0.5
+		if is_player:
+			game.hud.announce("Teleport target lost", Color(1, 0.7, 0.4), 1.0)
+		return
+	var from := flat_pos()
+	var off: Vector3 = (MapData.fountain_pos(team) - dest.flat_pos())
+	off.y = 0.0
+	off = off.normalized() * (dest.radius + 1.6) if off.length() > 0.1 else Vector3(2, 0, 0)
+	var to: Vector3 = game.nav.nearest_free(dest.flat_pos() + off)
+	game.fx.pillar(from, 1.2, Color(0.7, 0.55, 1.0), 6.0, 0.4)
+	teleport(to)
+	game.fx.pillar(to, 1.4, Color(0.7, 0.55, 1.0), 6.0, 0.5)
+	game.fx.shockwave(to, 3.5, Color(0.7, 0.55, 1.0), 0.45)
+	Global.sound("blink", to, 0.0, 0.0)
+	if is_player:
+		game.camera_rig.snap_to(to)
 
 func smite_damage() -> float:
 	return 450.0 + 35.0 * level
@@ -462,6 +541,12 @@ func update(delta: float) -> void:
 	if dashing:
 		dash_tick(delta)
 		return
+	if tp_t > 0.0:
+		tp_t -= delta
+		if tp_target == null or not is_instance_valid(tp_target) or tp_target.dead or tp_t <= 0.0:
+			tp_t = 0.0
+			_finish_teleport()
+		return
 	if recall_t > 0.0:
 		recall_t -= delta
 		if recall_t <= 0.0:
@@ -473,7 +558,7 @@ func update(delta: float) -> void:
 	if not can_act():
 		return
 	if target != null:
-		if not is_instance_valid(target) or target.dead or target.untargetable:
+		if not is_instance_valid(target) or target.dead or target.untargetable or (target.kind == "hero" and not game.sees(team, target)):
 			target = null
 		elif attack_tick():
 			clear_path()
@@ -483,8 +568,8 @@ func update(delta: float) -> void:
 				chase(target, delta)
 			return
 	if attack_move:
-		var e = game.nearest_enemy(flat_pos(), team, get_range() + 6.0, true)
-		if e != null:
+		var e = game.nearest_enemy(flat_pos(), team, get_range() + 3.0, true)
+		if e != null and (controller != null or e.visible):
 			target = e
 			return
 		if not step_path(delta):

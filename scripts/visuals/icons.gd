@@ -47,6 +47,7 @@ const ITEM := {
 	"mistcloak": ["cloak", Color(0.55, 0.7, 0.85)], "heart_mountain": ["mountain", Color(0.7, 0.65, 0.6)],
 	"titan_aegis": ["tower_shield", GOLD], "bramble_mail": ["thorn", Color(0.55, 0.75, 0.3)],
 	"phoenix_plume": ["feather", Color(1.0, 0.55, 0.25)],
+	"unbroken_will": ["heart", Color(0.75, 0.85, 1.0)],
 	"swift_boots": ["boot", Color(0.65, 0.45, 0.28)], "warrior_treads": ["boot", Color(0.75, 0.78, 0.85)],
 	"arcane_slippers": ["boot", Color(0.7, 0.5, 1.0)], "swiftstrike_greaves": ["boot", Color(1.0, 0.5, 0.4)],
 	"mystic_steps": ["boot", Color(0.5, 0.75, 1.0)],
@@ -54,7 +55,8 @@ const ITEM := {
 const CAT_BG := {"attack": Color(0.55, 0.18, 0.15), "magic": Color(0.35, 0.2, 0.6), "defense": Color(0.18, 0.42, 0.28), "boots": Color(0.45, 0.36, 0.18)}
 const SPELL := {"flash": ["bolt", Color(1.0, 0.95, 0.45), Color(0.6, 0.5, 0.1)],
 	"heal": ["cross", Color(0.6, 1.0, 0.6), Color(0.15, 0.45, 0.2)],
-	"smite": ["burst", Color(1.0, 0.65, 0.25), Color(0.55, 0.25, 0.08)]}
+	"smite": ["burst", Color(1.0, 0.65, 0.25), Color(0.55, 0.25, 0.08)],
+	"teleport": ["swirl", Color(0.75, 0.6, 1.0), Color(0.28, 0.16, 0.5)]}
 
 static var _ci: CanvasItem
 static var _r: Rect2
