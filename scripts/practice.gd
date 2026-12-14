@@ -32,6 +32,9 @@ var panel: PanelContainer
 var level_label: Label
 var meter: Label
 var meter_t: float = 0.0
+var guide = null               # v1.1: Hero Guide node while a guide is playing
+var guide_saved_fb: bool = false
+var skin_btn: Button
 
 func _ready() -> void:
 	_setup.call_deferred()
@@ -45,8 +48,14 @@ func _setup() -> void:
 	set_level(6)
 	_spawn_dummies()
 	_spawn_minions()
+	if Global.effects_lab:
+		# v1.2 admin Effects Lab: max level, no cooldowns, so every effect can be fired right away
+		set_level(Hero.MAX_LEVEL)
+		no_cd = true
 	game.hud.show_help = false
 	_build_panel()
+	if Global.guide != "":
+		start_guide()
 
 # ------------------------------------------------------------------ dummies
 func _spawn_dummies() -> void:
@@ -194,11 +203,17 @@ func _build_panel() -> void:
 	v.add_theme_constant_override("separation", 3)
 	panel.add_child(v)
 	var title := Label.new()
-	title.text = "TEST MODE"
+	title.text = "EFFECTS LAB" if Global.effects_lab else "TEST MODE"
 	title.add_theme_font_size_override("font_size", 20)
 	title.add_theme_color_override("font_color", Color(1, 0.85, 0.45))
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(title)
+	v.add_child(_btn("Watch the Hero Guide", start_guide))
+	# v1.2: switch skins on the spot (owned skins only; the admin copy owns them all)
+	skin_btn = _btn(_skin_text(), func():
+		_cycle_skin()
+		skin_btn.text = _skin_text())
+	v.add_child(skin_btn)
 	# level row
 	var lr := HBoxContainer.new()
 	lr.add_theme_constant_override("separation", 4)
@@ -286,4 +301,47 @@ func _check(text: String, on: bool, fn: Callable) -> CheckBox:
 	return c
 
 func is_over(mp: Vector2) -> bool:
-	return panel != null and panel.get_global_rect().has_point(mp)
+	if guide != null and guide.is_over(mp):
+		return true
+	return panel != null and panel.visible and panel.get_global_rect().has_point(mp)
+
+## v1.1: play the Hero Guide for your Protector (guide.gd). Test Mode tools hide meanwhile.
+func start_guide() -> void:
+	if guide != null:
+		return
+	set_level(9)
+	guide_saved_fb = fight_back
+	fight_back = false   # the guide needs dummies that stand still and take hits
+	panel.visible = false
+	guide = load("res://scripts/guide.gd").new()
+	guide.game = game
+	guide.practice = self
+	add_child(guide)
+
+func end_guide() -> void:
+	if guide != null:
+		guide.queue_free()
+		guide = null
+	panel.visible = true
+	fight_back = guide_saved_fb
+
+
+# ------------------------------------------------------------------ skins (v1.2)
+func _skin_text() -> String:
+	var p: Hero = game.player
+	return "Skin: %s" % (str(p.skin["name"]) if not p.skin.is_empty() else "Default")
+
+## Default <-> the hero's skin (if owned). Also equips it, so it stays on for real matches.
+func _cycle_skin() -> void:
+	var p: Hero = game.player
+	var sk: Dictionary = Skins.for_hero(p.pid)
+	if sk.is_empty():
+		return
+	if not Global.owns_skin(sk["id"]):
+		game.hud.announce("Buy %s in the Skin Shop first (%d coins)" % [sk["name"], sk["price"]], Color(1, 0.8, 0.4), 2.5)
+		return
+	var nid: String = "" if p.skin_id_now() == sk["id"] else str(sk["id"])
+	p.set_skin(nid)
+	Global.equip_skin(p.pid, nid)
+	game.fx.energy_pillar(p.flat_pos(), 1.2, 7.0, p.fx_col(), 0.6)
+	game.fx.rune(p.flat_pos(), 2.5, p.fx_col(), 0.8)

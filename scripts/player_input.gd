@@ -31,24 +31,33 @@ func _spell_aim() -> Vector3:
 	return _mouse_ground()
 
 func _process(delta: float) -> void:
-	if game.game_over or Global.autotest:
+	if game.game_over or Global.autotest or _guided():
 		return
 	_update_hover()
+	game.player.wasd_dir = _wasd()
+	if game.player.wasd_dir != Vector3.ZERO:
+		right_held = false
+		game.player.cancel_recall()
 	# holding right mouse keeps updating the move order (like LoL)
 	if right_held and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
 		hold_t -= delta / maxf(0.01, Engine.time_scale)
 		if hold_t <= 0.0:
-			hold_t = 0.15
+			hold_t = 0.12
 			var mp := get_viewport().get_mouse_position()
 			if not game.hud.is_over_ui(mp):
 				if hovered != null:
 					if game.player.target != hovered:
 						game.player.cmd_attack(hovered)
 				else:
-					game.player.cmd_move(_mouse_ground())
+					# only re-path when the cursor really moved (no stutter from constant re-pathing)
+					var g := _mouse_ground()
+					var p: Hero = game.player
+					var last: Vector3 = p.path[p.path.size() - 1] if p.path.size() > 0 else Vector3(1e9, 0, 0)
+					if p.target != null or not p.has_path() or last.distance_to(g) > 0.6:
+						p.cmd_move(g)
 	else:
 		right_held = false
-	game.camera_rig.hold_center = Input.is_key_pressed(KEY_SPACE)
+	game.camera_rig.hold_center = Input.is_key_pressed(Global.binds.get("center", KEY_SPACE))
 	# minimap peek: follow the mouse while the left button is held on the minimap
 	if game.camera_rig.peek != null:
 		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
@@ -107,6 +116,11 @@ func _left_attack(mp: Vector2) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if game.game_over or Global.autotest:
 		return
+	if _guided():
+		# a Hero Guide is driving your Protector: only Esc (pause menu) works
+		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+			game.hud.toggle_pause()
+		return
 	var p: Hero = game.player
 	if event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		game.camera_rig.peek = null
@@ -130,10 +144,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed:
 		var mp: Vector2 = event.position
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			game.camera_rig.zoom = clampf(game.camera_rig.zoom - 0.08, 0.6, 1.45)
+			game.camera_rig.zoom = clampf(game.camera_rig.zoom - 0.08, 0.6, Global.role_zoom_max(game.player.role))
 			return
 		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			game.camera_rig.zoom = clampf(game.camera_rig.zoom + 0.08, 0.6, 1.45)
+			game.camera_rig.zoom = clampf(game.camera_rig.zoom + 0.08, 0.6, Global.role_zoom_max(game.player.role))
 			return
 		# minimap
 		var mm = game.hud.minimap_world(mp)
@@ -176,8 +190,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		var k: int = event.keycode
 		var slot := _slot_of(k)
 		if slot != -1:
-			# v0.8: the number alone levels the skill when you have a point and are out of
-			# combat (or the skill is not learned yet). In a fight it casts; Ctrl+number always levels.
+			# v0.8: the key alone levels the skill when you have a point and are out of
+			# combat (or the skill is not learned yet). In a fight it casts; Ctrl+key always levels.
 			if event.ctrl_pressed or (p.can_level(slot) and (p.ability_ranks[slot] == 0 or not _in_combat())):
 				if p.level_ability(slot):
 					game.hud.flash_slot(slot)
@@ -187,25 +201,37 @@ func _unhandled_input(event: InputEvent) -> void:
 			else:
 				_start_aim(slot)
 			return
-		match k:
-			KEY_D:
+		# v1.0: keys come from Settings (Global.binds)
+		match Global.action_of(k):
+			"spell1":
 				p.cmd_spell(0, _spell_aim())
-			KEY_F:
+				return
+			"spell2":
 				p.cmd_spell(1, _spell_aim())
-			KEY_A:
+				return
+			"attack_move":
 				attack_move_armed = true
-			KEY_S:
+				return
+			"stop":
 				p.cmd_stop()
 				attack_move_armed = false
-			KEY_B:
+				return
+			"recall":
 				p.cmd_recall()
-			KEY_P:
+				return
+			"shop":
 				game.hud.toggle_shop()
-			KEY_5, KEY_KP_5:
+				return
+			"buy":
 				game.hud.quick_buy()
-			KEY_Y:
+				return
+			"cam_lock":
 				game.camera_rig.locked = not game.camera_rig.locked
 				game.hud.announce("Camera " + ("locked" if game.camera_rig.locked else "unlocked (move mouse to screen edge)"), Color(0.8, 0.9, 1), 1.2)
+				return
+		match k:
+			KEY_KP_5:
+				game.hud.quick_buy()
 			KEY_M:
 				if Global.sfx:
 					Global.sfx.muted = not Global.sfx.muted
@@ -223,18 +249,44 @@ func _unhandled_input(event: InputEvent) -> void:
 				else:
 					game.hud.toggle_pause()
 
+## v1.1: true while a Hero Guide is playing (it controls the Protector).
+func _guided() -> bool:
+	return game.practice != null and game.practice.guide != null
+
 ## Fighting right now? (took damage, attacked or cast in the last 4 seconds)
 func _in_combat() -> bool:
 	var p: Hero = game.player
 	return game.time - p.last_hurt_t < 4.0 or game.time - p.reveal_t < 4.0
 
 func _slot_of(k: int) -> int:
-	match k:
-		KEY_1, KEY_KP_1: return 0
-		KEY_2, KEY_KP_2: return 1
-		KEY_3, KEY_KP_3: return 2
-		KEY_4, KEY_KP_4: return 3
+	var a := Global.action_of(k)
+	if a.begins_with("ability"):
+		return int(a.substr(7)) - 1
+	if Global.binds.get("ability1", KEY_1) == KEY_1:
+		match k:
+			KEY_KP_1: return 0
+			KEY_KP_2: return 1
+			KEY_KP_3: return 2
+			KEY_KP_4: return 3
 	return -1
+
+## Where an ability aims: the enemy under the cursor if there is one (its feet, not the ground
+## behind its body), otherwise the ground under the cursor.
+func aim_point() -> Vector3:
+	if hovered != null and is_instance_valid(hovered) and not hovered.dead:
+		return hovered.flat_pos()
+	return _mouse_ground()
+
+## v1.0 WASD movement (screen up = -z, screen right = +x).
+func _wasd() -> Vector3:
+	if Global.move_mode != 1 or game.hud.shop_open() or get_tree().paused:
+		return Vector3.ZERO
+	var d := Vector3.ZERO
+	if Input.is_key_pressed(Global.binds["move_up"]): d.z -= 1.0
+	if Input.is_key_pressed(Global.binds["move_down"]): d.z += 1.0
+	if Input.is_key_pressed(Global.binds["move_left"]): d.x -= 1.0
+	if Input.is_key_pressed(Global.binds["move_right"]): d.x += 1.0
+	return d.normalized() if d != Vector3.ZERO else d
 
 ## Key pressed: check the ability can be used, then show its aim indicator until the key is released.
 func _start_aim(slot: int) -> void:
@@ -243,7 +295,7 @@ func _start_aim(slot: int) -> void:
 	if p.dead:
 		return
 	if p.ability_ranks[slot] == 0:
-		game.hud.announce("Ability not learned yet - click the + above it (or Ctrl+%d)" % (slot + 1), Color(1, 0.7, 0.4), 1.5)
+		game.hud.announce("Ability not learned yet - click the + above it (or Ctrl+%s)" % Global.key_label("ability%d" % (slot + 1)), Color(1, 0.7, 0.4), 1.5)
 		return
 	if p.ability_cd[slot] > 0.0:
 		Global.sound("error", null, -8.0, 0.0, 250)
@@ -252,7 +304,7 @@ func _start_aim(slot: int) -> void:
 		game.hud.announce("Not enough mana", Color(0.5, 0.7, 1.0), 0.8)
 		return
 	var t: String = p.ability(slot)["type"]
-	if t in ["buff", "aoe_self"]:
+	if t in ["buff", "aoe_self"] or Global.cast_mode == 1:
 		_cast(slot)
 		return
 	aiming = slot
@@ -262,7 +314,7 @@ func _cast(slot: int) -> void:
 	if p.dead:
 		return
 	if p.ability_ranks[slot] == 0:
-		game.hud.announce("Ability not learned yet - press Ctrl+%d to level it up" % (slot + 1), Color(1, 0.7, 0.4), 1.5)
+		game.hud.announce("Ability not learned yet - press Ctrl+%s to level it up" % Global.key_label("ability%d" % (slot + 1)), Color(1, 0.7, 0.4), 1.5)
 		return
 	if p.ability_cd[slot] > 0.0:
 		return
@@ -270,8 +322,15 @@ func _cast(slot: int) -> void:
 		game.hud.announce("Not enough mana", Color(0.5, 0.7, 1.0), 0.8)
 		return
 	var mp := get_viewport().get_mouse_position()
-	var tgt = game.unit_at_screen(mp, p.team, 10.0)
-	if not p.cmd_cast(slot, _mouse_ground(), tgt):
-		var a: Dictionary = p.ability(slot)
+	_update_hover()
+	var tgt = hovered if hovered != null else game.unit_at_screen(mp, p.team, 10.0)
+	var a: Dictionary = p.ability(slot)
+	# v1.0: target abilities on an enemy out of range: walk there, then cast (like a normal attack)
+	if a["type"] in ["target", "target_dash"] and tgt != null and is_instance_valid(tgt) and not tgt.structure \
+			and (not a.get("heroes_only", false) or tgt.kind == "hero") and p.edge_dist(tgt) > float(a.get("range", 0.0)):
+		p.queue_cast(slot, tgt)
+		game.fx.click_marker(tgt.flat_pos(), true)
+		return
+	if not p.cmd_cast(slot, aim_point(), tgt):
 		if a["type"] in ["target", "target_dash"]:
-			game.hud.announce("Aim it on an enemy in range", Color(1, 0.7, 0.4), 0.8)
+			game.hud.announce("Aim it on an enemy", Color(1, 0.7, 0.4), 0.8)

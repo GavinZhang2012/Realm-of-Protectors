@@ -57,7 +57,11 @@ func attack_bonus(t) -> float:
 		else:
 			streak_target = t
 			streak = 0
-		return get_ad() * 0.25 * streak + game.time / 60.0 * 12.0
+		var mins: float = game.time / 60.0
+		var late := maxf(0.0, mins - 6.0)
+		# v1.2: towers hit much harder in the late game: a steeper damage slope after 6:00, plus a
+		# share of the target's max health (up to 8%) so high-health tanks can't sit under them.
+		return get_ad() * 0.25 * streak + mins * 12.0 + late * 25.0 + t.max_hp * minf(0.08, late * 0.016)
 	return 0.0
 
 func update(delta: float) -> void:

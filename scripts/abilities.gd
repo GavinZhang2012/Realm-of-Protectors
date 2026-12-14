@@ -60,9 +60,12 @@ static func cast(h, slot: int, aim: Vector3, tgt) -> bool:
 	var rng := float(a.get("range", 0.0))
 	var reach: float = minf(to.length(), rng) if rng > 0.0 else to.length()
 	var point: Vector3 = origin + dir * reach
-	var col: Color = h.pdata["accent"]
+	var col: Color = h.fx_col()
 	var t: String = a["type"]
 	var style: String = h.pdata["style"]
+	h.anim_cast(t)
+	if slot == 3:
+		ult_cast(h, a, origin, point, dir, col)
 	match t:
 		"projectile":
 			var cb := func(u): hit(h, a, rank, u)
@@ -122,6 +125,8 @@ static func cast(h, slot: int, aim: Vector3, tgt) -> bool:
 			var land: Vector3 = g.nav.nearest_free(point)
 			var ecb := func():
 				aoe(h, a, rank, h.flat_pos(), col)
+				if slot == 3:
+					ult_impact(h, h.flat_pos(), float(a["radius"]), col)
 				g.fx.cracks(h.flat_pos(), float(a["radius"]))
 				g.fx.dust(h.flat_pos(), float(a["radius"]))
 				Global.sound("quake", h.flat_pos())
@@ -144,6 +149,9 @@ static func cast(h, slot: int, aim: Vector3, tgt) -> bool:
 			if t == "target":
 				hit(h, a, rank, victim)
 				g.fx.slash(victim.flat_pos(), col)
+				if slot == 3:
+					g.fx.sky_blade(victim.flat_pos(), col)
+					g.schedule(0.14, func(): ult_impact(h, victim.flat_pos() if is_instance_valid(victim) else point, 3.0, col))
 				g.fx.blast(victim.flat_pos(), 2.5, col, false)
 				_shake(g, victim.flat_pos(), 0.5)
 			else:
@@ -157,6 +165,8 @@ static func cast(h, slot: int, aim: Vector3, tgt) -> bool:
 						return
 					hit(h, a, rank, v2)
 					g.fx.slash(v2.flat_pos(), col)
+					if slot == 3:
+						ult_impact(h, v2.flat_pos(), 2.5, col)
 					if is_instance_valid(v2) and not v2.dead:
 						h.target = v2
 				h.start_dash(g.nav.nearest_free(stop), 34.0, 1.0, null, 0.0, false, ecb2)
@@ -257,3 +267,74 @@ static func aoe(h, a: Dictionary, rank: int, pos: Vector3, col: Color) -> void:
 static func _shake(g, pos: Vector3, amount: float) -> void:
 	if g.camera_rig and g.camera_rig.focus.distance_to(pos) < 30.0:
 		g.camera_rig.shake(amount, 0.3)
+# ================================================================== v1.2: signature ultimates
+## The moment an ultimate is cast: a magic circle under the caster, a burst of light, the ultimate
+## banner (player only) and the hero's own signature effect.
+static func ult_cast(h, a: Dictionary, origin: Vector3, point: Vector3, dir: Vector3, col: Color) -> void:
+	var g = h.game
+	var fx = g.fx
+	fx.rune(origin, 3.2, col, 1.0, 2.5)
+	fx.light_flash(origin, col, 3.0, 8.0, 0.4)
+	if h.is_player and g.hud != null:
+		g.hud.ult_banner(str(a["name"]), h.display_name, col)
+	match h.pid:
+		"morwen":
+			# a turning curse circle with a funnel of witchfire above it
+			var r := float(a["radius"])
+			var dur := float(a.get("dot_time", 3.0))
+			fx.rune(point, r, col, dur + 0.3, 1.2)
+			fx.vortex(point, r * 0.85, 7.0, col, dur)
+			fx.light_flash(point, col, 4.0, r * 2.5, dur)
+		"lyra":
+			var r2 := float(a["radius"])
+			fx.rune(point, r2, col, float(a.get("dot_time", 2.5)) + 0.3, -1.0)
+			fx.energy_pillar(origin, 0.9, 9.0, col, 0.5, Vector2(0, -3.0))
+		"solis":
+			# a huge star circle marks where the Supernova will fall
+			fx.rune(point, float(a["radius"]) * 1.1, col, float(a.get("delay", 1.0)) + 0.2, 4.0)
+			fx.energy_pillar(origin, 0.8, 8.0, col, 0.6)
+		"thorne":
+			var r3 := float(a["radius"])
+			fx.rays(origin + Vector3(0, 1.2, 0), col, r3 * 0.9, 12)
+			fx.energy_pillar(origin, 1.4, 6.0, col, 0.55, Vector2(0.6, -1.4))
+			fx.flare(origin + Vector3(0, 1.6, 0), col, 9.0, 0.4)
+			_big_moment(h, origin, col, 0.45)
+		"grit":
+			var mz: Vector3 = origin + dir * 1.5 + Vector3(0, 1.3, 0)
+			fx.flare(mz, col, 8.0, 0.35)
+			fx.rays(mz, col, 3.5, 8, 0.3)
+			fx.light_flash(origin, col, 6.0, 12.0, 0.3)
+			_big_moment(h, origin, col, 0.35)
+		"vex":
+			fx.afterimages(h, col, 8, 0.03)
+			# a hunting mark flashes under the prey before Vex strikes
+			fx.rune(point, 2.4, col, 0.7, -5.0)
+			fx.flare(point + Vector3(0, 1.4, 0), col, 5.0, 0.3)
+			fx.flare(origin + Vector3(0, 1.4, 0), col, 4.0, 0.25)
+		"brakka", "kaida":
+			pass
+
+## The moment an ultimate lands: flare, rays of light, burnt ground, real light, a hit-stop for the
+## player and a screen flash when it is on screen.
+static func ult_impact(h, pos: Vector3, r: float, col: Color) -> void:
+	if not is_instance_valid(h):
+		return
+	var fx = h.game.fx
+	fx.flare(pos + Vector3(0, 1.2, 0), col, r * 3.0 + 4.0, 0.45)
+	fx.rays(pos + Vector3(0, 0.8, 0), col, r * 1.2 + 2.0, 12, 0.5)
+	fx.energy_pillar(pos, r * 0.35 + 0.6, 9.0, col, 0.55)
+	fx.rune(pos, r * 1.05, col, 0.9, -3.0)
+	fx.scorch(pos, r * 0.9, 3.0)
+	if h.pid in ["kaida", "vex"]:
+		fx.x_slash(pos, col, 2.6)
+	_big_moment(h, pos, col, 0.55)
+
+static func _big_moment(h, pos: Vector3, col: Color, shake: float) -> void:
+	var g = h.game
+	g.fx.light_flash(pos, col, 6.0, 14.0, 0.45)
+	_shake(g, pos, shake)
+	if g.fx.near_view(pos):
+		if g.hud != null:
+			g.hud.flash(col.lerp(Color.WHITE, 0.5), 0.22 if h.is_player else 0.1, 0.3)
+		if h.is_player:
+			g.fx.hit_stop(0.06)

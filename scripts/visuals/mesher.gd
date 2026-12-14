@@ -74,7 +74,18 @@ func add(mesh: Mesh, xf: Transform3D, c: Color, flat := false, emissive := 0.0, 
 				continue
 			fn = fn.normalized()
 			var avg := nb * (n[i0] + n[i1] + n[i2])
-			if fn.dot(avg) < 0.0:
+			# Godot front faces are clockwise, so for a correctly wound triangle this cross
+			# product points INTO the mesh (against the source normals).
+			if fn.dot(avg) > 0.0:
+				# v1.0: rock jitter folded this thin triangle inside out. Flip its winding as
+				# well, or back-face culling leaves a dark hole in the rock.
+				var tb := b
+				b = cc
+				cc = tb
+				var ti := i1
+				i1 = i2
+				i2 = ti
+			else:
 				fn = -fn
 			norms.append(fn)
 			norms.append(fn)

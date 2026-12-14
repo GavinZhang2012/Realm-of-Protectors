@@ -47,6 +47,7 @@ func _ready() -> void:
 	Engine.time_scale = 1.0
 	nav = NavGrid.new()
 	_build_world()
+	VfxTex.warm_up()
 	fx = FX.new()
 	fx.game = self
 	add_child(fx)
@@ -59,6 +60,10 @@ func _ready() -> void:
 	if Global.shot_at_set:
 		player.teleport(Global.shot_at)
 	camera_rig.follow = player
+	camera_rig.zoom = Global.role_zoom(player.role)   # v1.0: Rangers and Arcanists see a bit further
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shot-zoom="):
+			camera_rig.zoom = float(a.substr(12))   # screenshots: zoom in or out
 	camera_rig.snap_to(player.flat_pos())
 	if Global.sfx:
 		Global.sfx.listener = camera_rig
@@ -176,7 +181,13 @@ func _spawn_heroes() -> void:
 			else:
 				pid = options[randi() % options.size()]
 			var h := Hero.new()
-			h.init_hero(self, t, pid, ROLE_LANE[role])
+			# v1.2: you wear your equipped skin; about 1 in 4 bots wear their hero's skin
+			var sk := ""
+			if t == 0 and role == Global.player_role:
+				sk = Global.equipped_skin(pid)
+			elif randf() < 0.25 and not Global.passivetest:
+				sk = str(Skins.for_hero(pid).get("id", ""))
+			h.init_hero(self, t, pid, ROLE_LANE[role], sk)
 			var fp := MapData.fountain_pos(t)
 			var a := i * PI / 2.0 + PI / 4.0
 			h.position = fp + Vector3(cos(a) * 4.0, 0, sin(a) * 4.0)
@@ -554,7 +565,7 @@ func unit_at_screen(screen: Vector2, exclude_team: int = -99, pad := 0.0):
 			continue
 		var sp_top := cam.unproject_position(top)
 		var sp_feet := cam.unproject_position(u.position)
-		var side := cam.unproject_position(u.position + cam.global_transform.basis.x * u.radius)
+		var side := cam.unproject_position(u.position + cam.global_transform.basis.x * u.radius * (1.4 if u.kind == "hero" else 1.0))
 		var half_w := maxf(16.0, sp_feet.distance_to(side) * 1.1)
 		var d := Geometry2D.get_closest_point_to_segment(screen, sp_feet, sp_top).distance_to(screen)
 		if d > half_w + pad:
@@ -864,7 +875,7 @@ func _clock() -> String:
 
 func _print_heroes() -> void:
 	for h in heroes:
-		print("   %s %-7s %-8s lvl %2d  K/D/A %d/%d/%d  cs %3d  gold %5d  items %s" % [Global.team_name(h.team), h.display_name, h.role, h.level, h.kills, h.deaths, h.assists, h.cs, int(h.gold), str(h.items)])
+		print("   %s %-7s %-8s lvl %2d  K/D/A %d/%d/%d  cs %3d  dmgHero %6d  dmgTower %6d  taken %6d  items %d" % [Global.team_name(h.team), h.display_name, h.role, h.level, h.kills, h.deaths, h.assists, h.cs, int(h.st_hero), int(h.st_struct), int(h.st_taken), h.items.size()])
 
 func _autotest_report(delta: float) -> void:
 	report_t += delta

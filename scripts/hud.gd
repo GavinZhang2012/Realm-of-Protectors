@@ -56,6 +56,8 @@ func _process(delta: float) -> void:
 			feed_list.remove_at(i)
 	for i in 4:
 		flash_t[i] = maxf(0.0, flash_t[i] - rd)
+	flash_fx["t"] = maxf(0.0, float(flash_fx["t"]) - rd)
+	ult_fx["t"] = maxf(0.0, float(ult_fx["t"]) - rd)
 	_item_reminder(rd)
 	if shop_panel.visible:
 		shop_refresh_t -= rd
@@ -86,6 +88,42 @@ func _item_reminder(rd: float) -> void:
 		_reminded_id = id
 		_remind_t = 25.0
 		announce("You can buy %s!  Press 5" % Items.LIST[id]["name"], Color(1, 0.85, 0.3), 2.5)
+
+# v1.2: full-screen flash (ultimate explosions) and the ultimate banner that sweeps across the screen
+var flash_fx := {"c": Color(1, 1, 1), "a": 0.0, "dur": 0.3, "t": 0.0}
+var ult_fx := {"t": 0.0, "title": "", "sub": "", "c": Color(1, 1, 1)}
+
+func flash(c: Color, a: float, dur := 0.3) -> void:
+	if Global.quality == 0:
+		a *= 0.5
+	flash_fx = {"c": c, "a": a, "dur": dur, "t": dur}
+
+func ult_banner(title: String, sub: String, c: Color) -> void:
+	ult_fx = {"t": 1.35, "title": title.to_upper(), "sub": sub, "c": c}
+
+func _draw_fx_overlays() -> void:
+	if flash_fx["t"] > 0.0:
+		var fc: Color = flash_fx["c"]
+		fc.a = float(flash_fx["a"]) * float(flash_fx["t"]) / float(flash_fx["dur"])
+		overlay.draw_rect(Rect2(Vector2.ZERO, overlay.size), fc)
+	if ult_fx["t"] > 0.0:
+		var t: float = 1.35 - float(ult_fx["t"])   # 0 -> 1.35
+		var c: Color = ult_fx["c"]
+		var inn := clampf(t / 0.18, 0.0, 1.0)
+		var out := clampf(float(ult_fx["t"]) / 0.3, 0.0, 1.0)
+		var a := minf(inn, out)
+		var y := overlay.size.y * 0.34
+		var w := overlay.size.x
+		var slide := (1.0 - inn) * -w * 0.25 + t * 40.0
+		var band := PackedVector2Array([Vector2(slide - 40, y), Vector2(w + slide, y - 26), Vector2(w + slide, y + 64), Vector2(slide - 40, y + 90)])
+		overlay.draw_colored_polygon(band, Color(0.03, 0.03, 0.06, 0.72 * a))
+		overlay.draw_line(Vector2(slide - 40, y), Vector2(w + slide, y - 26), Color(c.r, c.g, c.b, a), 3.0, true)
+		overlay.draw_line(Vector2(slide - 40, y + 90), Vector2(w + slide, y + 64), Color(c.r, c.g, c.b, a), 3.0, true)
+		var tf: Font = Global.title_font if Global.title_font != null else font
+		var tx := overlay.size.x * 0.5 - 300.0 + slide * 0.6
+		overlay.draw_string(tf, Vector2(tx + 3, y + 54), str(ult_fx["title"]), HORIZONTAL_ALIGNMENT_CENTER, 600, 44, Color(0, 0, 0, 0.6 * a))
+		overlay.draw_string(tf, Vector2(tx, y + 51), str(ult_fx["title"]), HORIZONTAL_ALIGNMENT_CENTER, 600, 44, Color(1, 0.95, 0.85, a))
+		overlay.draw_string(font, Vector2(tx, y + 76), str(ult_fx["sub"]) + "  -  ULTIMATE", HORIZONTAL_ALIGNMENT_CENTER, 600, 16, Color(c.r, c.g, c.b, a))
 
 func announce(text: String, c: Color, dur: float) -> void:
 	announcements.append({"text": text, "color": c, "t": dur})
@@ -254,6 +292,7 @@ func _draw_overlay() -> void:
 	_draw_bottom()
 	_draw_next_item()
 	_draw_selected()
+	_draw_fx_overlays()
 	_draw_announcements()
 	if show_help:
 		_draw_help()
@@ -299,7 +338,7 @@ func _draw_aim() -> void:
 	var a: Dictionary = p.ability(pi.aiming)
 	var t: String = a["type"]
 	var o: Vector3 = p.flat_pos()
-	var m: Vector3 = game.camera_rig.ground_at(overlay.get_local_mouse_position())
+	var m: Vector3 = pi.aim_point()
 	m.y = 0.0
 	var to := m - o
 	var dir: Vector3 = to.normalized() if to.length() > 0.1 else p.facing
@@ -722,7 +761,7 @@ func _draw_bottom() -> void:
 		elif ready and flash_t[i] > 0.0:
 			overlay.draw_style_box(_sb(Color(1, 1, 0.8, flash_t[i] * 2.0), Color(0, 0, 0, 0), 6, 0), ar.grow(-2.0))
 		overlay.draw_circle(ar.position + Vector2(9, 10), 9, Color(0.05, 0.05, 0.08, 0.85), true, -1.0, true)
-		_text(ar.position + Vector2(4.5, 15), SLOT_KEYS[i], 13, Color(1, 0.9, 0.6), HORIZONTAL_ALIGNMENT_CENTER, 9)
+		_text(ar.position + Vector2(4.5, 15), Global.key_label("ability%d" % (i + 1)), 13, Color(1, 0.9, 0.6), HORIZONTAL_ALIGNMENT_CENTER, 9)
 		# rank pips
 		for k in p.max_rank(i):
 			var pip := Rect2(ar.position.x + 4 + k * 14.0, ar.end.y + 3, 11, 4)
@@ -748,7 +787,7 @@ func _draw_bottom() -> void:
 			var ar2 := _ability_rect(i)
 			overlay.draw_style_box(_sb(Color(0, 0, 0, 0), Color(1, 0.85, 0.3, 0.5 + 0.5 * pulse), 7, 2), ar2.grow(4.0))
 		if any:
-			var txt := "Skill point ready!  Press 1-4 or click  +" if p.skill_points == 1 else "%d skill points ready!  Press 1-4 or click  +" % p.skill_points
+			var txt := ("Skill point ready!  Press %s or click  +" % _ability_keys()) if p.skill_points == 1 else ("%d skill points ready!  Press %s or click  +" % [p.skill_points, _ability_keys()])
 			var tr := Rect2(r.position.x + 130, r.position.y - 66, 300, 26)
 			overlay.draw_style_box(_sb(Color(0.08, 0.06, 0.02, 0.85), Color(1, 0.8, 0.3, 0.6 + 0.4 * pulse), 8, 1), tr)
 			_text(Vector2(tr.position.x, tr.position.y + 18), txt, 14, Color(1, 0.9, 0.45), HORIZONTAL_ALIGNMENT_CENTER, tr.size.x)
@@ -762,7 +801,7 @@ func _draw_bottom() -> void:
 		if p.spell_cd[i] > 0.0:
 			_pie(sr.grow(-2.0), clampf(p.spell_cd[i] / maxf(1.0, float(Hero.SPELLS[sp]["cd"])), 0.0, 1.0), Color(0, 0, 0, 0.62))
 			_text(Vector2(sr.position.x, sr.position.y + 30), str(int(ceil(p.spell_cd[i]))), 18, Color(1, 1, 1), HORIZONTAL_ALIGNMENT_CENTER, sr.size.x)
-		_text(sr.position + Vector2(3, 13), "D" if i == 0 else "F", 12, Color(1, 0.9, 0.6))
+		_text(sr.position + Vector2(3, 13), Global.key_label("spell%d" % (i + 1)), 12, Color(1, 0.9, 0.6))
 		if sr.has_point(mp):
 			_tooltip(sr.position, Hero.SPELLS[sp]["name"], Hero.SPELLS[sp]["desc"] + "\nCooldown: %ds" % int(Hero.SPELLS[sp]["cd"]))
 	# hp / mana
@@ -914,19 +953,24 @@ func _draw_selected() -> void:
 	_text(Vector2(x + 8, 108), "%d / %d" % [int(u.hp), int(u.max_hp)], 11, Color(1, 1, 1), HORIZONTAL_ALIGNMENT_CENTER, 244)
 	_text(Vector2(x + 8, 128), "AD %d   Armor %d   MR %d" % [int(u.get_ad()), int(u.get_armor()), int(u.get_mr())], 12, Color(0.85, 0.85, 0.85))
 
+## The four ability keys as text, e.g. "1 2 3 4" or "Q W E R".
+func _ability_keys() -> String:
+	return "%s %s %s %s" % [Global.key_label("ability1"), Global.key_label("ability2"), Global.key_label("ability3"), Global.key_label("ability4")]
+
 func _draw_help() -> void:
+	var K := func(a): return Global.key_label(a)
 	var lines := [
-		"Right-click: move, or attack the red-outlined enemy",
+		"Right-click: move, or attack the red-outlined enemy" if Global.move_mode == 0 else "%s%s%s%s: move   Right-click: move / attack" % [K.call("move_up"), K.call("move_left"), K.call("move_down"), K.call("move_right")],
 		"Left-click: attack outlined enemy / attack-move",
-		"1 2 3 4: hold to aim, release to cast",
-		"  (left-click casts now, right-click cancels)",
-		"Skill point: press 1-4 (Ctrl+1-4 in a fight) or click +",
-		"D: Flash    F: Heal / Smite / Teleport",
+		("%s: hold to aim, release to cast" % _ability_keys()) if Global.cast_mode == 0 else ("%s: cast at the cursor" % _ability_keys()),
+		"  (left-click casts now, right-click cancels)" if Global.cast_mode == 0 else "  (target skills walk into range first)",
+		"Skill point: press the key (Ctrl+key in a fight) or +",
+		"%s: %s    %s: %s" % [K.call("spell1"), Hero.SPELLS[game.player.spells[0]]["name"], K.call("spell2"), Hero.SPELLS[game.player.spells[1]]["name"]],
 		"River water hurts: cross on the bridges",
-		"S: stop    B: recall    P: shop (anywhere)",
-		"5: buy the recommended next item",
-		"Tab: scores   Y: camera lock   Space: centre",
-		"Hold left-click on minimap: look there",
+		"%s: stop    %s: recall    %s: shop" % [K.call("stop"), K.call("recall"), K.call("shop")],
+		"%s: buy the recommended next item" % K.call("buy"),
+		"Tab: scores   %s: camera lock   %s: centre" % [K.call("cam_lock"), K.call("center")],
+		"Esc > Settings: change keys and controls",
 		"M: sound on/off    Esc: pause    F1: hide help",
 	]
 	# bottom-right, above the "Next item" card and clear of the kill feed
@@ -1163,6 +1207,11 @@ func _build_pause() -> void:
 	resume.custom_minimum_size = Vector2(260, 44)
 	resume.pressed.connect(toggle_pause)
 	v.add_child(resume)
+	var sett := Button.new()
+	sett.text = "Settings (controls and keys)"
+	sett.custom_minimum_size = Vector2(260, 44)
+	sett.pressed.connect(_open_settings)
+	v.add_child(sett)
 	var help := Button.new()
 	help.text = "Toggle controls help (F1)"
 	help.custom_minimum_size = Vector2(260, 44)
@@ -1174,7 +1223,23 @@ func _build_pause() -> void:
 	quit.pressed.connect(_to_menu)
 	v.add_child(quit)
 
+var settings_panel: SettingsPanel = null
+
+func _open_settings() -> void:
+	pause_panel.visible = false
+	settings_panel = SettingsPanel.new()
+	add_child(settings_panel)
+	settings_panel.reset_size.call_deferred()
+	(func():
+		settings_panel.position = (overlay.size - settings_panel.size) * 0.5).call_deferred()
+	settings_panel.closed.connect(func():
+		settings_panel.queue_free()
+		settings_panel = null
+		pause_panel.visible = true)
+
 func toggle_pause() -> void:
+	if settings_panel != null:
+		return
 	if game.game_over:
 		return
 	pause_panel.visible = not pause_panel.visible
@@ -1211,6 +1276,21 @@ func show_end(win: bool) -> void:
 	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	s.add_theme_font_size_override("font_size", 18)
 	v.add_child(s)
+	# v1.2: winning pays coins for skins
+	var reward := Global.reward_match(win)
+	var cl := Label.new()
+	cl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cl.add_theme_font_size_override("font_size", 22)
+	if reward > 0:
+		cl.text = "+%d coins   (you have %s)" % [reward, Global.coins_text()]
+		cl.add_theme_color_override("font_color", Color(1, 0.85, 0.35))
+	elif Global.practice:
+		cl.text = "Test Mode pays no coins"
+		cl.add_theme_color_override("font_color", Color(0.75, 0.78, 0.85))
+	else:
+		cl.text = "Win a match to earn coins for skins   (you have %s)" % Global.coins_text()
+		cl.add_theme_color_override("font_color", Color(0.75, 0.78, 0.85))
+	v.add_child(cl)
 	var b := Button.new()
 	b.text = "Back to Main Menu"
 	b.custom_minimum_size = Vector2(300, 48)

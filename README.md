@@ -9,10 +9,12 @@ Roles: **Vanguard** (top), **Arcanist** (mid), **Stalker** (jungle), **Ranger** 
 - Or open `project.godot` in Godot and press F5.
 
 ## Controls
+These are the default keys. **Settings** (main menu, or Esc in a match) lets you switch to **WASD movement**, use **Q W E R** or **Z X C V** for abilities, choose **quick cast** (cast the moment you press the key), and rebind any key. Settings are saved between sessions.
+
 Right-click: move, or attack the red-outlined enemy (hold to keep moving) · Left-click: attack the outlined enemy, or attack-move ·
 1 2 3 4: hold to aim, release to cast (left-click casts now, right-click cancels) · with a skill point, press 1-4 out of combat (Ctrl+1-4 in a fight) or click the gold **+** to level up ·
 D: Flash · F: Heal / Smite / Teleport (aim Teleport at an ally or on the minimap) · 5: buy next item · S: stop · B: recall · P: shop (anywhere) ·
-hold left-click on minimap: look there · Tab: scores · Y: camera lock · Space: centre camera · M: sound on/off · Esc: pause · F12: screenshot
+target abilities on an enemy out of range: you walk into range and cast Â· hold left-click on minimap: look there · Tab: scores · Y: camera lock · Space: centre camera · M: sound on/off · Esc: pause · F12: screenshot
 
 ## Test Mode
 On the setup screen, pick a Protector and press **TEST MODE**. You stand in mid lane facing 4 enemy dummy Protectors (one per role) and a minion pack. None of them can move. A panel lets you change your level, turn off cooldowns, let the dummies hit back, swap them, and read a damage meter (DPS, combo, last hit, total).
@@ -32,6 +34,30 @@ Each role peaks at a different time. The line under the match timer shows how st
 
 Vanguards can now **taunt** (Brakka's Quake and Kaida's Battle Cry): taunted enemies must walk to and attack the Vanguard and cannot cast. Battle Cry also buffs nearby allies. Flash cooldown 60 s, Teleport 75 s. In Test Mode, the Phase button pins early / mid / late values.
 
+## Stalker mobility (v1.0)
+- **Jungle Stride:** Stalkers move faster (+0.9 speed) in the jungle and river.
+- **Vex - Shadow Leap:** blink 8.5 m, even over walls; cleanse, speed boost, and your next attack hits harder.
+- **Thorne - Wild Leap:** leap up to 11 m, even over walls, stunning enemies where you land.
+
+## Hero Guides (v1.1)
+Main menu > **Hero Guides** (or **HERO GUIDE** on the setup screen, or **Watch the Hero Guide** in Test Mode) plays a tutorial for any Protector. It's like a video, but played live: the Protector performs everything on the Test Mode dummies while a panel explains it.
+- Chapters: intro and how to win, the passive (shown working), every skill with a tip, when they are strong (early/mid/late damage and health chart), two combos (the keys light up as they're used), and a summary.
+- Controls: Prev / Pause / Next / Replay, the chapter buttons 1-10, **Try it yourself** (take over on the same dummies), **Next Protector**, and Exit.
+- Key names follow your Settings (1234, QWER or ZXCV).
+- The guide scripts live in `scripts/data/guides.gd`. Test one directly with `-- --guide=vex`.
+
+## Effects, animations and skins (v1.2)
+- **Animations:** Protectors have moving arms and legs. They walk, sway when idle, swing, bash, slam, draw a bow, fire with recoil, raise their hands to cast, lean into dashes, wobble when stunned and topple over when they die. Melee and magic weapons leave a glowing trail during swings.
+- **Effects:** magic circles under every cast, star flares on hits, flowing energy columns, real light flashes, burnt ground, rays of light, and a signature effect for each ultimate. When you cast your own ultimate, a banner sweeps across the screen, the screen flashes and the game freezes for a split second on the hit.
+- **Skins:** one for each Protector (Magma Core, Celestial Blade, Frost Witch, Eclipse, Neon Phantom, Autumn Ancient, Starlight, Golden Outlaw). Each skin recolours the model and every effect, adds themed parts (wings, crowns, orbiting rings, antlers...) and a floating aura.
+  - **Coins:** you earn them only by **winning** a match: +80 on Easy, +120 on Normal, +160 on Hard. Skins cost 500-600 coins.
+  - Buy and equip skins in main menu > **Skin Shop** (with a turning 3D preview). Choose Default or your skin on the setup screen. In Test Mode, the **Skin** button switches between them.
+  - About 1 in 4 bots wear their Protector's skin.
+- **Late game:** towers hit Protectors much harder after 6:00 (up to +8% of the target's max health per shot), and the Vanguard's late-game health and damage reduction were trimmed.
+
+### Admin copy
+`run_game_admin.bat` starts the same game in admin mode: **infinite coins**, **every skin unlocked**, and an **EFFECTS LAB** button on the main menu and setup screen. The lab is Test Mode at level 15 with no cooldowns, so you can fire every ability and ultimate straight away. The admin copy keeps its own save file (`profile_admin.cfg`), so your real coins and skins are never touched.
+
 ## Map rules
 - **Lanes:** every lane has 3 towers (outer, inner, base). Breaking **any** lane's base tower opens the enemy Core, and your minions in that lane become Empowered (+50% health and damage).
 - **Sustain:** after 5 s without taking damage you regenerate 1.2% health and 1.5% mana per second. Stalkers heal 11% (16% from big monsters) and get 10% mana back for each monster they kill; other roles heal 4%.
@@ -47,6 +73,9 @@ Godot_v4.8-stable_win64_console.exe --path . -- --uitest                        
 Godot_v4.8-stable_win64_console.exe --headless --path . -- --passivetest               # checks every passive + Test Mode
 Godot_v4.8-stable_win64_console.exe --path . -- --practice --role=ranger               # jump straight into Test Mode
 Godot_v4.8-stable_win64_console.exe --path . -- --play --shot=out.png --shot-time=2 --shot-at=-17,-17   # screenshot at a spot
+Godot_v4.8-stable_win64_console.exe --path . -- --play --shot=out.png --shot-zoom=0.45                  # close-up screenshot
+Godot_v4.8-stable_win64_console.exe --path . -- --menushot=out.png --settings                          # Settings screen screenshot
 ```
+A bot match ends by printing each Protector's K/D/A, CS, damage to Protectors, damage to towers and damage taken. Balance from the average of many matches, not from one.
 
 The full design notes and progress log are in the Obsidian vault: `Projects/Realm of Protectors/`.

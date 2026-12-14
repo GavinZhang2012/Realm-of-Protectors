@@ -19,8 +19,8 @@ const TELEPORT_CHANNEL := 3.5
 ## Values are multipliers at these minutes, linearly blended in between.
 const CURVE_MIN := [0.0, 3.0, 5.0, 7.0, 8.5, 10.0]
 const ROLE_CURVE := {
-	"vanguard": {"dmg": [1.15, 1.15, 0.95, 0.85, 0.75, 0.7], "hp": [1.1, 1.15, 1.35, 1.5, 1.7, 1.8],
-		"def": [0.85, 0.85, 0.8, 0.75, 0.7, 0.7], "tower": [1.0, 1.0, 1.0, 1.0, 0.9, 0.9],
+	"vanguard": {"dmg": [1.08, 1.08, 0.92, 0.82, 0.72, 0.68], "hp": [1.05, 1.1, 1.28, 1.38, 1.45, 1.5],
+		"def": [0.9, 0.9, 0.86, 0.84, 0.85, 0.86], "tower": [1.0, 1.0, 1.0, 1.0, 0.9, 0.9],
 		"wave": [1.0, 1.0, 1.0, 1.0, 1.0, 1.0], "ms": [0.3, 0.3, 0.3, 0.4, 0.5, 0.5]},
 	"arcanist": {"dmg": [1.25, 1.2, 1.05, 1.0, 1.05, 1.05], "hp": [1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
 		"def": [1.0, 1.0, 1.0, 1.0, 1.0, 1.0], "tower": [1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
@@ -72,15 +72,25 @@ var damage_log: Dictionary = {}   # enemy hero -> last time they hit us
 var base_stats: Dictionary
 # --- passive state (v0.7). What each counter means depends on the Protector (see passive_*).
 var p_count: int = 0          # attack counter / charges / stacks
+var guided: bool = false       # v1.1: driven by a Hero Guide (no idle auto-attack)
+var attacks_landed: int = 0    # v1.1: counts basic attacks that hit (Hero Guides)
 var p_t: float = 0.0          # passive cooldown or stack timer
 var p_amp_t: float = -100.0   # Solis: abilities cast until this time deal +30%
 var curve_t: float = 0.0          # refresh role-curve stats every few seconds
-var last_hurt_t: float = -100.0   # last time we took damage (out-of-combat regen, v0.8)
+var last_hurt_t: float = -100.0
+var st_hero: float = 0.0        # v1.0 match stats: damage to Protectors, to towers, damage taken
+var st_struct: float = 0.0
+var st_taken: float = 0.0
+var wasd_dir: Vector3 = Vector3.ZERO     # v1.0: keyboard movement (player, WASD mode)
+var in_jungle: bool = false             # v1.0 Stalker "Jungle Stride": faster off the lanes
+var jungle_t: float = 0.0
+var pending_slot: int = -1               # v1.0: target ability waiting until we walk into range
+var pending_tgt = null   # last time we took damage (out-of-combat regen, v0.8)
 var dummy: bool = false       # Test Mode target: never moves, respawns where it stands
 var home: Vector3
 var fountain: Vector3
 
-func init_hero(g, t: int, protector_id: String, assigned_lane: String) -> void:
+func init_hero(g, t: int, protector_id: String, assigned_lane: String, skin_id := "") -> void:
 	setup(g, t)
 	kind = "hero"
 	pid = protector_id
@@ -91,17 +101,16 @@ func init_hero(g, t: int, protector_id: String, assigned_lane: String) -> void:
 	abilities = pdata["abilities"]
 	base_stats = Protectors.BASE[role]
 	ranged = base_stats["ranged"]
-	proj_color = pdata["accent"]
+	skin = Skins.by_id(skin_id) if Skins.for_hero(protector_id).get("id", "") == skin_id else {}
+	proj_color = fx_col()
 	radius = 0.9
-	bar_height = 4.3
+	bar_height = 4.7
 	if role == "stalker":
 		spells = ["flash", "smite"]
 	elif role == "vanguard":
 		spells = ["flash", "teleport"]
 	fountain = MapData.fountain_pos(t)
-	model = Models.hero(pdata, t)
-	model.scale = Vector3.ONE * 1.35
-	add_child(model)
+	_build_model()
 	recalc(true)
 	hp = max_hp
 	mana = max_mana
@@ -300,14 +309,14 @@ func attack_bonus(t) -> float:
 			p_count += 1
 			if p_count >= 5:
 				p_count = 0
-				extra += 20.0 + 6.0 * level + 0.5 * get_ad()
+				extra += 35.0 + 8.0 * level + 0.6 * get_ad()
 				game.fx.impact(t.flat_pos() + Vector3(0, 1.3, 0), Color(1, 0.6, 0.2), 1.4)
 				Global.sound("gun", t.flat_pos(), 0.0, 0.05)
 	if empower_t > 0.0 and empower_dmg > 0.0:
 		extra += empower_dmg
 		empower_dmg = 0.0
 		empower_t = 0.0
-		game.fx.burst(t.flat_pos() + Vector3(0, 1.2, 0), pdata["accent"], 1.2)
+		game.fx.burst(t.flat_pos() + Vector3(0, 1.2, 0), fx_col(), 1.2)
 	if t.kind == "monster":
 		extra += get_ad() * monster_bonus
 		if role == "stalker":
@@ -417,7 +426,7 @@ func defense_mult() -> float:
 
 ## Ability damage multiplier (Solis: Astral Charge).
 func ability_amp() -> float:
-	return 1.3 if game.time < p_amp_t else 1.0
+	return 1.25 if game.time < p_amp_t else 1.0
 
 ## Number shown on the passive icon (stacks / charges / attack count), -1 = none.
 func passive_stacks() -> int:
@@ -441,13 +450,14 @@ func on_takedown() -> void:
 		game.fx.ring(flat_pos(), 1.5, Color(1.0, 0.35, 0.4), 0.4)
 
 func _on_attack_landed(t, dealt: float, is_crit: bool) -> void:
+	attacks_landed += 1
 	if t == null or not is_instance_valid(t):
 		return
 	match pid:
 		"morwen":
 			if not t.dead and t.has_meta("hex_t") and game.time < float(t.get_meta("hex_t")):
 				t.remove_meta("hex_t")
-				t.take_damage(30.0 + 8.0 * level + 0.35 * get_ap(), "magic", self)
+				t.take_damage(45.0 + 10.0 * level + 0.45 * get_ap(), "magic", self)
 				game.fx.burst(t.flat_pos() + Vector3(0, 1.2, 0), Color(0.5, 1.0, 0.45), 1.3)
 		"lyra":
 			p_count = mini(4, p_count + 1)
@@ -484,7 +494,34 @@ func _curve_tick(delta: float) -> void:
 		recalc(true)
 		hp = max_hp * ratio
 
+## v1.0: off the lanes and outside the bases (the jungle and the river).
+func _is_jungle(p: Vector3) -> bool:
+	for t in [0, 1]:
+		if p.distance_to(MapData.fountain_pos(t)) < 30.0:
+			return false
+	for lane in MapData.LANES:
+		var pts: Array = MapData.LANES[lane]
+		for i in range(pts.size() - 1):
+			var a: Vector3 = pts[i]
+			var b2: Vector3 = pts[i + 1]
+			var q := Geometry3D.get_closest_point_to_segment(p, a, b2)
+			if Vector2(q.x - p.x, q.z - p.z).length() < 8.0:
+				return false
+	return true
+
+## Stalker "Jungle Stride": +0.9 move speed in the jungle and river.
+func get_ms() -> float:
+	var m := super.get_ms()
+	if in_jungle and m > 0.0:
+		m += 0.9
+	return m
+
 func _passive_tick(delta: float) -> void:
+	if role == "stalker":
+		jungle_t -= delta
+		if jungle_t <= 0.0:
+			jungle_t = 0.5
+			in_jungle = _is_jungle(flat_pos())
 	match pid:
 		"brakka":
 			p_t = maxf(0.0, p_t - delta)
@@ -521,6 +558,7 @@ func die(killer) -> void:
 	respawn_t = 4.0 + level * 1.6 + minf(8.0, game.time / 60.0)
 	if dummy:
 		respawn_t = 3.0
+	game.fx.death_fall(self)
 	visible = false
 	game.fx.sparks(flat_pos() + Vector3(0, 1.2, 0), pdata["color"].lightened(0.3), 26, 8.0, 0.8, 0.3)
 	game.fx.shockwave(flat_pos(), 3.0, Global.team_color(team), 0.5)
@@ -570,13 +608,39 @@ func cmd_move(p: Vector3) -> void:
 	cancel_recall()
 	target = null
 	attack_move = false
+	pending_slot = -1
 	set_destination(p)
+
+## v1.0: the player's clicks go where they asked. If the only dry path is a long detour over a
+## bridge (more than 1.6x the straight line), walk straight through the river instead.
+func set_destination(dest: Vector3) -> void:
+	super.set_destination(dest)
+	if not is_player or controller != null or path.size() < 2:   # humans only, not the autotest autopilot
+		return
+	var straight := flat_pos().distance_to(dest)
+	var plen := 0.0
+	var prev := flat_pos()
+	for q in path:
+		plen += prev.distance_to(q)
+		prev = q
+	if plen > straight * 1.6 + 4.0 and not game.nav.is_solid(dest) and game.nav.los(flat_pos(), dest):
+		path = PackedVector3Array([Vector3(dest.x, 0, dest.z)])
+		path_i = 0
+
+## v1.0: a target ability cast on an enemy out of range: walk to them and cast when in range.
+func queue_cast(slot: int, u) -> void:
+	cancel_recall()
+	pending_slot = slot
+	pending_tgt = u
+	target = null
+	attack_move = false
 
 func cmd_attack(u) -> void:
 	if dead or u == null or not is_instance_valid(u) or u.dead or u.team == team:
 		return
 	cancel_recall()
 	attack_move = false
+	pending_slot = -1
 	if target != u:
 		target = u
 		repath_t = 0.0
@@ -586,12 +650,14 @@ func cmd_attack_move(p: Vector3) -> void:
 		return
 	cancel_recall()
 	target = null
+	pending_slot = -1
 	attack_move = true
 	attack_move_dest = p
 	set_destination(p)
 
 func cmd_stop() -> void:
 	cancel_recall()
+	pending_slot = -1
 	target = null
 	attack_move = false
 	clear_path()
@@ -813,6 +879,32 @@ func update(delta: float) -> void:
 	if taunt_t > 0.0 and taunter != null and is_instance_valid(taunter):
 		target = taunter
 		attack_move = false
+		pending_slot = -1
+		wasd_dir = Vector3.ZERO
+	# v1.0 keyboard movement: WASD overrides click orders while held
+	if wasd_dir != Vector3.ZERO:
+		target = null
+		attack_move = false
+		pending_slot = -1
+		clear_path()
+		if root_t <= 0.0:
+			move_dir(wasd_dir, get_ms() * delta)
+		return
+	# v1.0: walk into range of a queued target ability, then cast it
+	if pending_slot != -1:
+		var pt = pending_tgt
+		if pt == null or not is_instance_valid(pt) or pt.dead or pt.untargetable or not game.sees(team, pt) or ability_cd[pending_slot] > 0.0:
+			pending_slot = -1
+		elif edge_dist(pt) <= float(ability(pending_slot).get("range", 0.0)):
+			var ps := pending_slot
+			pending_slot = -1
+			clear_path()
+			cmd_cast(ps, pt.flat_pos(), pt)
+			return
+		else:
+			if root_t <= 0.0:
+				chase(pt, delta)
+			return
 	if target != null:
 		if not is_instance_valid(target) or target.dead or target.untargetable or (target.kind == "hero" and not game.sees(team, target)):
 			target = null
@@ -831,7 +923,7 @@ func update(delta: float) -> void:
 		if not step_path(delta):
 			attack_move = false
 		return
-	if not step_path(delta) and controller == null:
+	if not step_path(delta) and controller == null and not guided:
 		# idle (human player only): auto-lock onto an enemy that walks into attack range
 		acquire_t -= delta
 		if acquire_t <= 0.0:
@@ -839,3 +931,270 @@ func update(delta: float) -> void:
 			var e = game.auto_target(self, get_range() + 1.0, flat_pos())
 			if e != null:
 				target = e
+
+# ------------------------------------------------------------------ skins and animation (v1.2)
+var skin: Dictionary = {}       # entry from Skins.LIST, or {} for the default look
+var parts: Dictionary = {}      # rig pivots: "ArmL", "ArmR", "LegL", "LegR", "Spin"
+var rig_meshes: Array = []      # every mesh of the rig (hit flash, afterimages)
+var pose: String = ""           # current action pose (see play_pose)
+var pose_t: float = 0.0
+var pose_dur: float = 0.0
+var trails: Array = []          # RibbonTrail on each weapon tip
+var aura_fx: CPUParticles3D = null
+var rig_flash_t: float = 0.0
+var spin_t: float = 0.0
+
+func skin_id_now() -> String:
+	return str(skin.get("id", ""))
+
+## Colour of this Protector's ability effects (the skin's colour when it has one).
+func fx_col() -> Color:
+	return skin.get("fx", pdata["accent"])
+
+## Swap to another skin (Test Mode / admin skin switcher).
+func set_skin(id: String) -> void:
+	skin = Skins.by_id(id) if Skins.for_hero(pid).get("id", "") == id else {}
+	proj_color = fx_col()
+	_build_model()
+
+func _build_model() -> void:
+	if model != null:
+		remove_child(model)
+		model.queue_free()
+	for tr in trails:
+		if is_instance_valid(tr):
+			tr.queue_free()
+	trails.clear()
+	model = Models.hero(pdata, team, skin)
+	model.scale = Vector3.ONE * 1.5   # v1.0: bigger, easier to read Protectors
+	add_child(model)
+	_body_checked = false
+	parts.clear()
+	for n in ["ArmL", "ArmR", "LegL", "LegR", "Spin"]:
+		var p := model.get_node_or_null(n)
+		if p != null:
+			parts[n] = p
+	rig_meshes = model.find_children("*", "MeshInstance3D", true, false)
+	# glowing ribbons that follow the weapon during swings
+	for tn in ["Tip", "TipL"]:
+		var tip: Node3D = model.find_child(tn, true, false)
+		if tip != null:
+			var base: Node3D = tip.get_parent().get_node_or_null(tn + "Base")
+			var tr := RibbonTrail.new().setup(tip, base, fx_col().lightened(0.25), 2.4, 0.18)
+			game.fx.add_child(tr)
+			trails.append(tr)
+	# skins: a soft cloud of sparks floating up around the feet
+	aura_fx = null
+	if not skin.is_empty() and Global.quality >= 1:
+		var ac: Color = skin["aura"]
+		var p := CPUParticles3D.new()
+		p.amount = 14
+		p.lifetime = 1.6
+		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_RING
+		p.emission_ring_axis = Vector3.UP
+		p.emission_ring_radius = 0.75
+		p.emission_ring_inner_radius = 0.4
+		p.emission_ring_height = 0.1
+		p.direction = Vector3.UP
+		p.spread = 12.0
+		p.gravity = Vector3.ZERO
+		p.initial_velocity_min = 0.5
+		p.initial_velocity_max = 1.1
+		p.scale_amount_min = 0.5
+		p.scale_amount_max = 1.0
+		p.mesh = Props.particle_mesh(0.13)
+		p.color = Color(ac.r * 2.0, ac.g * 2.0, ac.b * 2.0, 1.0)
+		p.color_ramp = Props.fade_ramp()
+		p.position = Vector3(0, 0.15, 0)
+		model.add_child(p)
+		aura_fx = p
+
+func _exit_tree() -> void:
+	for tr in trails:
+		if is_instance_valid(tr):
+			tr.queue_free()
+
+## Start an action pose. Poses: swing, swing2 (both blades), slam, bash, staff, bow, gun,
+## cast_up, cast_fwd, cast_side, leap.
+func play_pose(p: String, dur: float) -> void:
+	pose = p
+	pose_dur = maxf(0.12, dur)
+	pose_t = pose_dur
+
+## Basic attack: the swing/shot pose that fits the weapon.
+func perform_attack(t) -> void:
+	super.perform_attack(t)
+	var dur := clampf(0.85 / get_as(), 0.28, 0.5)
+	match str(pdata["style"]):
+		"fighter", "beast": play_pose("swing", dur)
+		"assassin": play_pose("swing2", dur)
+		"tank": play_pose("bash", dur)
+		"witch", "mage": play_pose("staff", dur)
+		"archer": play_pose("bow", dur)
+		"gunner": play_pose("gun", dur)
+
+## Ability cast: called by Abilities.cast with the ability type.
+func anim_cast(t: String) -> void:
+	var st := str(pdata["style"])
+	var melee := st in ["fighter", "beast", "tank", "assassin"]
+	match t:
+		"projectile":
+			play_pose("gun" if st == "gunner" else ("bow" if st == "archer" else "cast_fwd"), 0.45)
+		"aoe_target":
+			play_pose("cast_up", 0.6)
+		"aoe_self":
+			play_pose("slam" if melee else "cast_up", 0.55)
+		"cone":
+			play_pose("gun" if st == "gunner" else ("swing" if melee else "cast_side"), 0.42)
+		"dash", "target_dash":
+			play_pose("swing2" if st == "assassin" else "swing", 0.5)
+		"leap":
+			play_pose("leap", 0.9)
+		"target":
+			play_pose("slam" if melee else "cast_fwd", 0.5)
+		"blink", "buff":
+			play_pose("cast_up", 0.45)
+
+static func _ease3(a: Vector3, b: Vector3, t: float) -> Vector3:
+	return a.lerp(b, smoothstep(0.0, 1.0, clampf(t, 0.0, 1.0)))
+
+func _animate(delta: float) -> void:
+	super._animate(delta)
+	if parts.is_empty() or not visible:
+		return
+	var spd := Vector2(vel.x, vel.z).length()
+	var walking := spd > 0.8 and not dashing
+	var sw := sin(walk_phase) if walking else 0.0
+	var leg_l := sw * 0.7
+	var leg_r := -sw * 0.7
+	var arm_l := Vector3(-sw * 0.55, 0, 0)
+	var arm_r := Vector3(sw * 0.55, 0, 0)
+	if not walking:
+		var br := sin(idle_phase * 2.4)
+		arm_l = Vector3(0.06 * br, 0, -0.06 - 0.04 * br)
+		arm_r = Vector3(0.06 * br, 0, 0.06 + 0.04 * br)
+	if dashing:
+		arm_l = Vector3(1.0, 0, -0.35)
+		arm_r = Vector3(1.0, 0, 0.35)
+		leg_l = -0.6
+		leg_r = 0.5
+	if stun_t > 0.0 or knock_t > 0.0:
+		var w := sin(game.time * 14.0) * 0.25
+		arm_l = Vector3(-0.4 + w, 0, -0.9)
+		arm_r = Vector3(-0.4 - w, 0, 0.9)
+	var trail_on := false
+	if pose_t > 0.0:
+		pose_t -= delta
+		var p := 1.0 - pose_t / pose_dur
+		var up := Vector3(-2.5, 0, 0)
+		match pose:
+			"swing":
+				# raise the weapon back over the shoulder, then cut down and across
+				if p < 0.3:
+					arm_r = _ease3(arm_r, Vector3(-2.4, 0.3, 0.35), p / 0.3)
+				elif p < 0.55:
+					arm_r = _ease3(Vector3(-2.4, 0.3, 0.35), Vector3(0.6, -0.4, -0.3), (p - 0.3) / 0.25)
+				else:
+					arm_r = _ease3(Vector3(0.6, -0.4, -0.3), arm_r, (p - 0.55) / 0.45)
+				arm_l = Vector3(-0.6, 0, -0.3)
+				trail_on = p > 0.25 and p < 0.62
+			"swing2":
+				var pr := clampf(p * 1.3, 0.0, 1.0)
+				var pl := clampf(p * 1.3 - 0.3, 0.0, 1.0)
+				arm_r = Vector3(-2.0, 0, 0.4).lerp(Vector3(0.4, 0, -0.5), smoothstep(0.2, 0.55, pr)) if pr < 0.8 else Vector3(0.4, 0, -0.5).lerp(arm_r, (pr - 0.8) / 0.2)
+				arm_l = Vector3(-2.0, 0, -0.4).lerp(Vector3(0.4, 0, 0.5), smoothstep(0.2, 0.55, pl)) if pl < 0.8 else Vector3(0.4, 0, 0.5).lerp(arm_l, (pl - 0.8) / 0.2)
+				trail_on = p > 0.1 and p < 0.75
+			"slam":
+				if p < 0.4:
+					arm_l = _ease3(arm_l, Vector3(-2.8, 0, -0.25), p / 0.4)
+					arm_r = _ease3(arm_r, Vector3(-2.8, 0, 0.25), p / 0.4)
+				else:
+					arm_l = _ease3(Vector3(-2.8, 0, -0.25), Vector3(-0.5, 0, -0.2), (p - 0.4) / 0.2)
+					arm_r = _ease3(Vector3(-2.8, 0, 0.25), Vector3(-0.5, 0, 0.2), (p - 0.4) / 0.2)
+				trail_on = p > 0.35 and p < 0.7
+			"bash":
+				var k := sin(clampf(p / 0.6, 0.0, 1.0) * PI)
+				arm_l = Vector3(-1.5 * k, 0, -0.1)
+				arm_r = Vector3(-0.4 * k, 0, 0.3)
+				trail_on = p > 0.15 and p < 0.5
+			"staff":
+				var k2 := sin(clampf(p / 0.7, 0.0, 1.0) * PI)
+				arm_r = Vector3(-1.6 * k2, 0, -0.15 * k2)
+				arm_l = Vector3(-0.4 * k2, 0, -0.2)
+				trail_on = p > 0.1 and p < 0.5
+			"bow":
+				# left arm holds the bow out, right arm draws the string and lets go
+				var hold := 1.0 - smoothstep(0.75, 1.0, p)
+				arm_l = Vector3(-1.57 * hold, 0, -0.05)
+				arm_r = Vector3(-1.4 * hold, 0, 0.6 * hold) if p < 0.55 else Vector3(-1.1 * hold, 0, 1.0 * hold)
+			"gun":
+				var hold2 := 1.0 - smoothstep(0.7, 1.0, p)
+				var kick := 0.45 * (1.0 - smoothstep(0.1, 0.4, p)) if p > 0.08 else 0.0
+				arm_r = Vector3((-1.57 - kick) * hold2, 0, 0)
+				arm_l = Vector3(-1.2 * hold2, 0, 0.45 * hold2)
+			"cast_up":
+				var k3 := smoothstep(0.0, 0.3, p) * (1.0 - smoothstep(0.7, 1.0, p))
+				arm_l = arm_l.lerp(Vector3(-2.7, 0, -0.4), k3)
+				arm_r = arm_r.lerp(Vector3(-2.7, 0, 0.4), k3)
+				trail_on = p > 0.05 and p < 0.4
+			"cast_fwd":
+				var k4 := smoothstep(0.0, 0.25, p) * (1.0 - smoothstep(0.6, 1.0, p))
+				arm_r = arm_r.lerp(Vector3(-1.6, 0, -0.1), k4)
+				arm_l = arm_l.lerp(Vector3(-1.4, 0, 0.15), k4 * 0.8)
+				trail_on = p > 0.05 and p < 0.35
+			"cast_side":
+				var k5 := 1.0 - smoothstep(0.7, 1.0, p)
+				arm_r = Vector3(-1.6, 0, lerpf(1.1, -0.9, smoothstep(0.1, 0.5, p))) * Vector3(k5, 1, k5)
+				trail_on = p > 0.1 and p < 0.55
+			"leap":
+				var k6 := sin(clampf(p, 0.0, 1.0) * PI)
+				arm_l = up.lerp(arm_l, 1.0 - k6) * Vector3(1, 1, 1) + Vector3(0, 0, -0.3 * k6)
+				arm_r = up.lerp(arm_r, 1.0 - k6) + Vector3(0, 0, 0.3 * k6)
+				leg_l = -0.8 * k6
+				leg_r = 0.3 * k6
+				trail_on = p > 0.4 and p < 0.9
+		if pose_t <= 0.0:
+			pose = ""
+	for tr in trails:
+		if is_instance_valid(tr):
+			tr.emitting = trail_on
+	var kk := minf(1.0, delta * (28.0 if pose != "" else 12.0))
+	var al: Node3D = parts.get("ArmL")
+	var ar: Node3D = parts.get("ArmR")
+	if al != null:
+		al.rotation = al.rotation.lerp(arm_l, kk)
+	if ar != null:
+		ar.rotation = ar.rotation.lerp(arm_r, kk)
+	if parts.has("LegL"):
+		parts["LegL"].rotation.x = lerpf(parts["LegL"].rotation.x, leg_l, kk)
+		parts["LegR"].rotation.x = lerpf(parts["LegR"].rotation.x, leg_r, kk)
+	# skin parts that move on their own
+	if parts.has("Spin"):
+		spin_t += delta
+		var sp: Node3D = parts["Spin"]
+		match str(model.get_meta("extra", "")):
+			"wings":
+				sp.rotation.x = sin(spin_t * 2.6) * 0.1
+				sp.scale = Vector3(1.0 + sin(spin_t * 2.6) * 0.08, 1, 1)
+			_:
+				sp.rotation.y = spin_t * 1.5
+	if rig_flash_t > 0.0:
+		rig_flash_t -= delta
+		if rig_flash_t <= 0.0:
+			for m in rig_meshes:
+				if is_instance_valid(m):
+					m.material_overlay = null
+
+func hit_flash() -> void:
+	if Global.quality == 0 or rig_meshes.is_empty():
+		return
+	if _flash_mat == null:
+		_flash_mat = StandardMaterial3D.new()
+		_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_flash_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		_flash_mat.albedo_color = Color(1, 0.95, 0.9, 0.55)
+	for m in rig_meshes:
+		if is_instance_valid(m):
+			m.material_overlay = _flash_mat
+	rig_flash_t = 0.08

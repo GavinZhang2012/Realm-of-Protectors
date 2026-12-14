@@ -200,7 +200,7 @@ func _environment() -> void:
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.6, 0.68, 0.82)
-	env.ambient_light_energy = 0.62
+	env.ambient_light_energy = 0.7
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 1.08
 	env.tonemap_white = 6.0
@@ -232,6 +232,7 @@ func _environment() -> void:
 	sun.light_color = Color(1.0, 0.91, 0.76)
 	sun.shadow_enabled = quality >= 1 and Global.shadows
 	sun.shadow_blur = 1.6
+	sun.shadow_opacity = 0.72   # v1.0: softer shadows (they were nearly black on rocks and grass)
 	sun.shadow_bias = 0.04
 	sun.shadow_normal_bias = 1.2
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS

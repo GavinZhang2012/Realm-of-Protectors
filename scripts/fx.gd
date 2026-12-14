@@ -92,6 +92,10 @@ func blast(pos: Vector3, r: float, c: Color, snd := true) -> void:
 	shockwave(pos, r, c, 0.45)
 	burst(pos + Vector3(0, 0.9, 0), c, r * 0.45)
 	sparks(pos + Vector3(0, 0.6, 0), c, int(clampf(r * 6.0, 10.0, 40.0)), 6.0 + r, 0.6, 0.28)
+	flare(pos + Vector3(0, 1.0, 0), c, r * 2.6, 0.4)
+	light_flash(pos, c, 2.5 + r * 0.4, r * 2.5 + 4.0, 0.35)
+	if r >= 2.5:
+		scorch(pos, r * 0.8, 2.5)
 
 func burst(pos: Vector3, c: Color, size: float) -> void:
 	var m := Models.fx_mat(_hdr(c, 1.8, 0.75), true)
@@ -109,9 +113,11 @@ func impact(pos: Vector3, c: Color, size := 0.5) -> void:
 	h.scale = Vector3.ONE * 0.5
 	_fade_and_free(h, h.material_override, 0.18, 2.0)
 	sparks(pos, c, 6, 5.0, 0.3, 0.16, false)
+	flare(pos, c, size * 3.2, 0.2)
 
 ## Warning circle that fills up until the effect lands.
 func telegraph(pos: Vector3, r: float, c: Color, dur: float) -> void:
+	rune(pos, r, c, maxf(0.3, dur) + 0.15, 0.8, 0.1)
 	var outer := _disc(pos, r, Color(c.r, c.g, c.b, 0.14), 0.07)
 	var edge := _mesh(Models.torus(r * 0.95, r), Models.fx_mat(_hdr(c, 1.3, 0.85), true), Vector3(pos.x, 0.09, pos.z))
 	var inner := _disc(pos, r, Color(c.r, c.g, c.b, 0.3), 0.09)
@@ -219,6 +225,8 @@ func slash(pos: Vector3, c: Color) -> void:
 		var d := Vector3(sin(base + i * 1.6), 0, cos(base + i * 1.6))
 		swoosh(pos + Vector3(0, 1.3, 0), d, 1.9, c.lightened(0.3), 200.0, 0.24, 55.0 if i == 0 else -55.0, 0.55)
 	impact(pos + Vector3(0, 1.3, 0), c.lightened(0.4), 1.2)
+	flare(pos + Vector3(0, 1.3, 0), c, 4.0, 0.3)
+	light_flash(pos, c, 2.5, 7.0, 0.25)
 	sparks(pos + Vector3(0, 1.2, 0), c, 14, 7.0, 0.4, 0.2, false)
 
 # ================================================================== new effects (v0.5)
@@ -285,25 +293,32 @@ func swoosh(pos: Vector3, dir: Vector3, radius: float, c: Color, arc_deg := 150.
 func afterimages(u, c: Color, count := 5, interval := 0.045) -> void:
 	if u == null or not is_instance_valid(u) or u.model == null:
 		return
-	var body: MeshInstance3D = u.model.get_node_or_null("Body")
-	if body == null:
+	# v1.2: copy every part of the rig (body, arms, legs, weapon) in its current pose
+	var meshes: Array = u.model.find_children("*", "MeshInstance3D", true, false)
+	if meshes.is_empty():
 		return
 	for i in count:
 		var cb := func():
-			if not is_instance_valid(u) or not is_instance_valid(body) or u.dead:
+			if not is_instance_valid(u) or u.dead:
 				return
 			var m := Models.fx_mat(_hdr(c, 1.2, 0.45), true)
-			var g := MeshInstance3D.new()
-			g.mesh = body.mesh
-			g.material_override = m
-			g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			add_child(g)
-			g.global_transform = body.global_transform
-			_fade_and_free(g, m, 0.35)
+			var holder := Node3D.new()
+			add_child(holder)
+			for src in meshes:
+				if not is_instance_valid(src):
+					continue
+				var g := MeshInstance3D.new()
+				g.mesh = (src as MeshInstance3D).mesh
+				g.material_override = m
+				g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				holder.add_child(g)
+				g.global_transform = (src as MeshInstance3D).global_transform
+			_fade_and_free(holder, m, 0.35)
 		get_tree().create_timer(i * interval, false).timeout.connect(cb)
 
 ## Vertical column of light (blinks, Supernova, respawn).
 func pillar(pos: Vector3, r: float, c: Color, h := 8.0, dur := 0.5) -> void:
+	energy_pillar(pos, r * 1.1, h, c, dur + 0.15)
 	var m := Models.fx_mat(_hdr(c, 1.6, 0.7), true)
 	var mi := _mesh(Models.cyl(r, r * 1.3, h, 16), m, Vector3(pos.x, h * 0.5, pos.z))
 	mi.scale = Vector3(0.3, 1, 0.3)
@@ -542,6 +557,7 @@ void fragment() {
 ## Flash at a weapon's muzzle / casting hand.
 func muzzle(pos: Vector3, dir: Vector3, c: Color) -> void:
 	impact(pos, c, 0.9)
+	flare(pos, c, 3.0, 0.15)
 	if Global.quality == 0:
 		return
 	var p := CPUParticles3D.new()
@@ -644,3 +660,210 @@ func _process(delta: float) -> void:
 		numbers[i]["pos"].y += delta * 2.0
 		if numbers[i]["t"] > 0.9:
 			numbers.remove_at(i)
+
+# ================================================================== v1.2: HoK-style effect kit
+static var _energy_shader: Shader
+var _lights: int = 0
+
+func _energy_mat(c: Color, intensity := 2.2, scroll := Vector2(0, -1.2), edge := 0.25) -> ShaderMaterial:
+	if _energy_shader == null:
+		_energy_shader = load("res://shaders/energy.gdshader")
+	var m := ShaderMaterial.new()
+	m.shader = _energy_shader
+	m.set_shader_parameter("tint", Color(c.r, c.g, c.b, 1.0))
+	m.set_shader_parameter("intensity", intensity)
+	m.set_shader_parameter("noise_tex", VfxTex.noise())
+	m.set_shader_parameter("scroll", scroll)
+	m.set_shader_parameter("edge_soft", edge)
+	return m
+
+func _fade_shader(node: Node3D, m: ShaderMaterial, dur: float, delay := 0.0) -> void:
+	var tw := node.create_tween()
+	if delay > 0.0:
+		tw.tween_interval(delay)
+	tw.tween_method(func(v): m.set_shader_parameter("fade", v), 1.0, 0.0, maxf(0.05, dur))
+	tw.tween_callback(node.queue_free)
+
+## Magic circle on the ground: pops in, turns, fades out. Used under every cast and ultimate.
+func rune(pos: Vector3, r: float, c: Color, dur: float, spin := 1.0, y := 0.12) -> MeshInstance3D:
+	var q := QuadMesh.new()
+	q.size = Vector2(r * 2.0, r * 2.0)
+	q.orientation = PlaneMesh.FACE_Y
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.albedo_texture = VfxTex.rune()
+	m.albedo_color = _hdr(c, 2.2, 1.0)
+	var mi := _mesh(q, m, Vector3(pos.x, y, pos.z))
+	mi.scale = Vector3.ONE * 0.35
+	mi.rotation.y = randf() * TAU
+	var tw := mi.create_tween().set_parallel(true)
+	tw.tween_property(mi, "scale", Vector3.ONE, 0.22).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+	tw.tween_property(mi, "rotation:y", mi.rotation.y + spin * dur, dur)
+	tw.tween_property(m, "albedo_color:a", 0.0, minf(0.35, dur * 0.5)).set_delay(dur - minf(0.35, dur * 0.5))
+	tw.chain().tween_callback(mi.queue_free)
+	return mi
+
+## Star-shaped flare that always faces the camera (impacts, explosions, muzzle flashes).
+func flare(pos: Vector3, c: Color, size: float, dur := 0.32) -> void:
+	if Global.quality == 0 and size < 3.0:
+		return
+	var q := QuadMesh.new()
+	q.size = Vector2(size, size)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.no_depth_test = true
+	m.albedo_texture = VfxTex.flare()
+	m.albedo_color = _hdr(c.lerp(Color.WHITE, 0.35), 2.4, 1.0)
+	var mi := _mesh(q, m, pos)
+	mi.scale = Vector3.ONE * 0.3
+	var tw := mi.create_tween().set_parallel(true)
+	tw.tween_property(mi, "scale", Vector3.ONE * 1.15, dur * 0.35).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.tween_property(m, "albedo_color:a", 0.0, dur).set_ease(Tween.EASE_IN)
+	tw.chain().tween_callback(mi.queue_free)
+
+## A short burst of real light (big hits and ultimates). Capped so fights stay fast.
+func light_flash(pos: Vector3, c: Color, energy := 4.0, rng := 9.0, dur := 0.35) -> void:
+	if Global.quality == 0 or _lights >= 6:
+		return
+	var l := OmniLight3D.new()
+	l.light_color = c.lerp(Color.WHITE, 0.2)
+	l.light_energy = energy
+	l.omni_range = rng
+	l.shadow_enabled = false
+	l.position = pos + Vector3(0, 1.6, 0)
+	add_child(l)
+	_lights += 1
+	var tw := l.create_tween()
+	tw.tween_property(l, "light_energy", 0.0, dur).set_ease(Tween.EASE_IN)
+	tw.tween_callback(func():
+		_lights -= 1
+		l.queue_free())
+
+## Column of flowing energy (blinks, Supernova, landings).
+func energy_pillar(pos: Vector3, r: float, h: float, c: Color, dur := 0.6, scroll := Vector2(0.3, -1.6)) -> void:
+	var m := _energy_mat(c, 2.4, scroll, 0.3)
+	var mi := _mesh(Models.cyl(r, r * 1.2, h, 24), m, Vector3(pos.x, h * 0.5, pos.z))
+	mi.scale = Vector3(0.25, 0.6, 0.25)
+	var tw := mi.create_tween().set_parallel(true)
+	tw.tween_property(mi, "scale", Vector3.ONE, dur * 0.35).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	_fade_shader(mi, m, dur * 0.6, dur * 0.4)
+
+## Spinning funnel of energy over an area (Witchfire Storm and other lasting zones).
+func vortex(pos: Vector3, r: float, h: float, c: Color, dur: float) -> void:
+	var m := _energy_mat(c, 2.0, Vector2(0.9, -0.5), 0.35)
+	var mi := _mesh(Models.cyl(r * 1.25, r * 0.45, h, 28), m, Vector3(pos.x, h * 0.5, pos.z))
+	var spin := mi.create_tween().set_loops()
+	spin.tween_property(mi, "rotation:y", TAU, 1.4).as_relative()
+	mi.scale = Vector3(0.3, 0.2, 0.3)
+	var tw := mi.create_tween()
+	tw.tween_property(mi, "scale", Vector3.ONE, 0.35).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+	_fade_shader(mi, m, 0.4, maxf(0.1, dur - 0.4))
+
+## Burnt mark on the ground that fades slowly.
+func scorch(pos: Vector3, r: float, dur := 3.0) -> void:
+	var q := QuadMesh.new()
+	q.size = Vector2(r * 2.0, r * 2.0)
+	q.orientation = PlaneMesh.FACE_Y
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_texture = Props.soft_dot()
+	m.albedo_color = Color(0.05, 0.03, 0.02, 0.55)
+	var mi := _mesh(q, m, Vector3(pos.x, 0.065, pos.z))
+	var tw := mi.create_tween()
+	tw.tween_interval(dur * 0.6)
+	tw.tween_property(m, "albedo_color:a", 0.0, dur * 0.4)
+	tw.tween_callback(mi.queue_free)
+
+## Rays of light bursting out of a point (big explosions).
+func rays(pos: Vector3, c: Color, length: float, count := 10, dur := 0.45) -> void:
+	if Global.quality == 0:
+		count = count / 2
+	for i in count:
+		var a := TAU * i / count + randf_range(-0.2, 0.2)
+		var d := Vector3(cos(a), randf_range(0.05, 0.45), sin(a)).normalized()
+		var ln := length * randf_range(0.6, 1.0)
+		var m := Models.fx_mat(_hdr(c.lerp(Color.WHITE, 0.3), 2.4, 0.9), true)
+		var pivot := Node3D.new()
+		pivot.position = pos
+		add_child(pivot)
+		pivot.basis = Basis.looking_at(d, Vector3.UP if absf(d.y) < 0.95 else Vector3.FORWARD)
+		var mi := MeshInstance3D.new()
+		mi.mesh = Models.box(Vector3(0.14, 0.14, ln))
+		mi.material_override = m
+		mi.position = Vector3(0, 0, -ln * 0.5)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		pivot.add_child(mi)
+		pivot.scale = Vector3(1, 1, 0.1)
+		var tw := pivot.create_tween().set_parallel(true)
+		tw.tween_property(pivot, "scale", Vector3(1, 1, 1), dur * 0.3).set_ease(Tween.EASE_OUT)
+		tw.tween_property(m, "albedo_color:a", 0.0, dur).set_ease(Tween.EASE_IN)
+		tw.chain().tween_callback(pivot.queue_free)
+
+## Two crossing slash marks facing the camera (finishers, big single-target hits).
+func x_slash(pos: Vector3, c: Color, size := 3.0) -> void:
+	var pivot := Node3D.new()
+	add_child(pivot)
+	pivot.position = pos + Vector3(0, 1.4, 0)
+	if game and game.camera_rig:
+		pivot.look_at(game.camera_rig.cam.global_position, Vector3.UP, true)
+	for k in 2:
+		var m := Models.fx_mat(_hdr(c.lerp(Color.WHITE, 0.4), 2.6, 1.0), true)
+		var mi := MeshInstance3D.new()
+		mi.mesh = Models.box(Vector3(size * 2.0, 0.16, 0.02))
+		mi.material_override = m
+		mi.rotation.z = deg_to_rad(45.0 if k == 0 else -45.0)
+		mi.scale = Vector3(0.05, 1, 1)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		pivot.add_child(mi)
+		var tw := mi.create_tween()
+		tw.tween_interval(k * 0.07)
+		tw.tween_property(mi, "scale", Vector3(1, 1.4, 1), 0.08).set_ease(Tween.EASE_OUT)
+		tw.tween_property(m, "albedo_color:a", 0.0, 0.35).set_ease(Tween.EASE_IN)
+	var tf := pivot.create_tween()
+	tf.tween_interval(0.6)
+	tf.tween_callback(pivot.queue_free)
+	flare(pos + Vector3(0, 1.4, 0), c, size * 2.2, 0.35)
+
+## A giant blade of light that drops from the sky onto a spot (Kaida's Executioner).
+func sky_blade(pos: Vector3, c: Color, drop := 0.14) -> void:
+	var m := _energy_mat(c.lerp(Color.WHITE, 0.3), 3.0, Vector2(0, -3.0), 0.1)
+	var mi := _mesh(Models.box(Vector3(0.5, 9.0, 1.6)), m, pos + Vector3(0, 16.0, 0))
+	var tw := mi.create_tween()
+	tw.tween_property(mi, "position:y", 4.5, drop).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	_fade_shader(mi, m, 0.3, drop + 0.08)
+
+## The game freezes for a split second on a heavy hit (only for the player's own big moments).
+func hit_stop(dur := 0.07) -> void:
+	if Global.autotest or Global.uitest or Global.passivetest or Engine.time_scale < 0.99:
+		return
+	Engine.time_scale = 0.1
+	get_tree().create_timer(dur, true, false, true).timeout.connect(func():
+		if Engine.time_scale < 0.2:
+			Engine.time_scale = 1.0)
+
+## Is this spot on (or near) the screen? Screen-wide effects only fire for what you can see.
+func near_view(pos: Vector3, r := 28.0) -> bool:
+	return game != null and game.camera_rig != null and game.camera_rig.focus.distance_to(pos) < r
+
+## The fallen Protector topples over and sinks into the ground.
+func death_fall(u) -> void:
+	if u == null or u.model == null or Global.quality == 0:
+		return
+	var copy: Node3D = u.model.duplicate()
+	add_child(copy)
+	copy.global_transform = u.model.global_transform
+	for p in copy.find_children("*", "CPUParticles3D", true, false):
+		(p as CPUParticles3D).emitting = false
+	var tw := copy.create_tween()
+	tw.tween_property(copy, "rotation:x", -1.45, 0.45).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	tw.tween_interval(0.9)
+	tw.tween_property(copy, "position:y", copy.position.y - 3.0, 0.9).set_ease(Tween.EASE_IN)
+	tw.tween_callback(copy.queue_free)

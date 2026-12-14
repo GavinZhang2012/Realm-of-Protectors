@@ -15,6 +15,7 @@ static func unit_material() -> ShaderMaterial:
 	return _cached("mat_unit", func():
 		var m := ShaderMaterial.new()
 		m.shader = load("res://shaders/unit.gdshader")
+		m.set_shader_parameter("rim_strength", 0.45)   # v1.0: units pop a little more from the ground
 		return m)
 
 static func prop_material() -> ShaderMaterial:
@@ -187,8 +188,8 @@ static func pine() -> ArrayMesh:
 		var tiers := [[1.75, 2.1, 1.75], [1.42, 1.9, 2.75], [1.05, 1.65, 3.7], [0.62, 1.3, 4.55]]
 		for i in tiers.size():
 			var t: Array = tiers[i]
-			var lo := Color(0.07, 0.2, 0.11).lerp(Color(0.1, 0.27, 0.14), i / 3.0)
-			var hi := Color(0.2, 0.42, 0.2).lerp(Color(0.3, 0.52, 0.24), i / 3.0)
+			var lo := Color(0.13, 0.31, 0.16).lerp(Color(0.16, 0.37, 0.19), i / 3.0)   # v1.0: were almost black
+			var hi := Color(0.3, 0.54, 0.27).lerp(Color(0.4, 0.63, 0.31), i / 3.0)
 			m.add(_cone(t[0], t[1], 8), _xf(Vector3(0, t[2], 0), i * 0.45), lo, true, 0.0, 0.06, hi)
 		return m.commit())
 

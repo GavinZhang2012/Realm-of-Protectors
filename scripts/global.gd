@@ -12,7 +12,7 @@ const ROLE_INFO := {
 	"arcanist": {"name": "Arcanist", "lane": "mid", "lane_name": "Mid Lane",
 		"desc": "Witches and mages. Big spell damage from a safe distance."},
 	"stalker": {"name": "Stalker", "lane": "jungle", "lane_name": "Jungle",
-		"desc": "Hunts jungle monsters, ambushes lanes and takes objectives. Gets Smite."},
+		"desc": "Hunts jungle monsters, ambushes lanes and takes objectives. Gets Smite and moves faster in the jungle."},
 	"ranger": {"name": "Ranger", "lane": "bot", "lane_name": "Gold Lane (bottom)",
 		"desc": "Marksmen. Fragile, but deal huge, steady damage once they have items."},
 }
@@ -38,8 +38,202 @@ var start_now := false     # --play: skip the menu
 var debug_lanes := false  # --lanes: print how far each lane has pushed (autotest)
 var uitest := false        # --uitest: scripted test of the player controls
 var practice := false      # Test Mode (v0.7): your Protector vs. dummies that cannot move  (--practice)
+var guide := ""          # v1.1: Hero Guide for this Protector id (Test Mode plays it)  (--guide=id)
 var passivetest := false   # --passivetest: scripted check of every Protector passive (runs in Test Mode)
 var sfx: Sfx               # sound effects player (scripts/audio/sfx.gd); --mute silences it
+
+# ------------------------------------------------------------------ v1.0 control settings
+## Saved in user://settings.cfg. Movement: 0 = mouse (right-click), 1 = WASD keys (right-click still works).
+## Ability keys preset: 0 = 1 2 3 4, 1 = Q W E R, 2 = Z X C V. Cast mode: 0 = hold to aim, release to cast;
+## 1 = quick cast (casts on key press at the cursor).
+var move_mode := 0
+var key_preset := 0
+var cast_mode := 0
+var binds: Dictionary = {}
+const KEY_PRESET_NAMES := ["1 2 3 4", "Q W E R", "Z X C V"]
+const MOVE_MODE_NAMES := ["Mouse (right-click to move)", "WASD keys (+ right-click)"]
+const CAST_MODE_NAMES := ["Hold to aim, release to cast", "Quick cast (cast on key press)"]
+const ACTION_NAMES := {
+	"ability1": "Ability 1", "ability2": "Ability 2", "ability3": "Ability 3", "ability4": "Ultimate",
+	"spell1": "Summoner spell 1", "spell2": "Summoner spell 2",
+	"move_up": "Move up (WASD mode)", "move_down": "Move down (WASD mode)",
+	"move_left": "Move left (WASD mode)", "move_right": "Move right (WASD mode)",
+	"attack_move": "Attack-move", "stop": "Stop", "recall": "Recall", "shop": "Shop",
+	"buy": "Buy next item", "cam_lock": "Camera lock", "center": "Centre camera (hold)",
+}
+const ACTION_ORDER := ["ability1", "ability2", "ability3", "ability4", "spell1", "spell2",
+	"move_up", "move_left", "move_down", "move_right", "attack_move", "stop", "recall", "shop", "buy", "cam_lock", "center"]
+
+## The default keys for a movement mode + ability-key preset, with clashes sorted out.
+static func default_binds(mm: int, kp: int) -> Dictionary:
+	var ab: Array = [[KEY_1, KEY_2, KEY_3, KEY_4], [KEY_Q, KEY_W, KEY_E, KEY_R], [KEY_Z, KEY_X, KEY_C, KEY_V]][kp]
+	var d := {"spell1": KEY_D, "spell2": KEY_F, "attack_move": KEY_A, "stop": KEY_S,
+		"move_up": KEY_W, "move_left": KEY_A, "move_down": KEY_S, "move_right": KEY_D,
+		"recall": KEY_B, "shop": KEY_P, "buy": KEY_5, "cam_lock": KEY_Y, "center": KEY_SPACE}
+	if mm == 1:
+		# W A S D walk, so attack-move and stop move off them (left-click already attack-moves)
+		d["attack_move"] = KEY_NONE
+		d["stop"] = KEY_H
+		if kp == 1:
+			ab = [KEY_Q, KEY_E, KEY_R, KEY_F]     # W is "move up"
+			d["spell1"] = KEY_1
+			d["spell2"] = KEY_2
+		else:
+			d["spell1"] = KEY_Q
+			d["spell2"] = KEY_E
+	for i in 4:
+		d["ability%d" % (i + 1)] = ab[i]
+	return d
+
+func reset_binds() -> void:
+	binds = default_binds(move_mode, key_preset)
+
+## Which action a key does right now ("" = none). Movement keys only count in WASD mode.
+func action_of(k: int) -> String:
+	if k == KEY_NONE:
+		return ""
+	for a in ACTION_ORDER:
+		if binds.get(a, KEY_NONE) == k:
+			if a.begins_with("move_") and move_mode != 1:
+				continue
+			return a
+	return ""
+
+func key_label(action: String) -> String:
+	var k: int = binds.get(action, KEY_NONE)
+	if k == KEY_NONE:
+		return "-"
+	if k == KEY_SPACE:
+		return "Space"
+	return OS.get_keycode_string(k)
+
+## Assign a key; whichever action had it before gets this action's old key (no duplicates).
+func rebind(action: String, k: int) -> void:
+	var old: int = binds.get(action, KEY_NONE)
+	for a in binds:
+		if a != action and binds[a] == k:
+			binds[a] = old
+	binds[action] = k
+	save_settings()
+
+const SETTINGS_PATH := "user://settings.cfg"
+
+func save_settings() -> void:
+	if autotest or uitest or passivetest:
+		return
+	var c := ConfigFile.new()
+	c.set_value("controls", "move_mode", move_mode)
+	c.set_value("controls", "key_preset", key_preset)
+	c.set_value("controls", "cast_mode", cast_mode)
+	for a in binds:
+		c.set_value("binds", a, binds[a])
+	c.set_value("game", "quality", quality)
+	c.set_value("game", "volume", sfx.volume if sfx else 0.8)
+	c.save(SETTINGS_PATH)
+
+func load_settings() -> void:
+	reset_binds()
+	if autotest or uitest or passivetest or shot_path != "":
+		return   # tests always use the default controls
+	var c := ConfigFile.new()
+	if c.load(SETTINGS_PATH) != OK:
+		return
+	move_mode = int(c.get_value("controls", "move_mode", 0))
+	key_preset = int(c.get_value("controls", "key_preset", 0))
+	cast_mode = int(c.get_value("controls", "cast_mode", 0))
+	reset_binds()
+	for a in binds.keys():
+		binds[a] = int(c.get_value("binds", a, binds[a]))
+	var q_arg := false
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--quality="):
+			q_arg = true
+	if not q_arg:
+		set_quality(int(c.get_value("game", "quality", quality)))
+	if sfx:
+		sfx.volume = float(c.get_value("game", "volume", sfx.volume))
+
+# ------------------------------------------------------------------ profile: coins and skins (v1.2)
+## Coins are earned by winning matches and spent on skins in the Skin Shop. The admin copy of the
+## game (run_game_admin.bat, --admin) has infinite coins, owns every skin and saves to its own file,
+## so testing there never touches the real profile.
+var admin := false
+var coins: int = 0
+var owned_skins: Array = []
+var equipped_skins: Dictionary = {}   # protector id -> skin id ("" = default look)
+var cli_skin := ""
+var effects_lab := false      # admin Effects Lab: Test Mode at max level with no cooldowns
+var last_reward: int = 0              # coins from the last match (shown on the result screen)
+const WIN_REWARD := [80, 120, 160]    # by difficulty (easy / normal / hard)
+
+func profile_path() -> String:
+	return "user://profile_admin.cfg" if admin else "user://profile.cfg"
+
+func load_profile() -> void:
+	coins = 0
+	owned_skins = []
+	equipped_skins = {}
+	if autotest or uitest or passivetest:
+		return
+	var c := ConfigFile.new()
+	if c.load(profile_path()) == OK:
+		coins = int(c.get_value("profile", "coins", 0))
+		owned_skins = c.get_value("profile", "owned", [])
+		equipped_skins = c.get_value("profile", "equipped", {})
+
+func save_profile() -> void:
+	if autotest or uitest or passivetest:
+		return
+	var c := ConfigFile.new()
+	c.set_value("profile", "coins", coins)
+	c.set_value("profile", "owned", owned_skins)
+	c.set_value("profile", "equipped", equipped_skins)
+	c.save(profile_path())
+
+func owns_skin(id: String) -> bool:
+	return id == "" or admin or id in owned_skins
+
+func coins_text() -> String:
+	return "Infinite" if admin else str(coins)
+
+## Spend coins on a skin. Returns true when bought (or already owned).
+func buy_skin(id: String) -> bool:
+	if owns_skin(id):
+		return true
+	var sk := Skins.by_id(id)
+	if sk.is_empty() or coins < int(sk["price"]):
+		return false
+	coins -= int(sk["price"])
+	owned_skins.append(id)
+	save_profile()
+	return true
+
+func equip_skin(pid: String, id: String) -> void:
+	if not owns_skin(id):
+		return
+	equipped_skins[pid] = id
+	save_profile()
+
+func equipped_skin(pid: String) -> String:
+	var id: String = equipped_skins.get(pid, "")
+	return id if owns_skin(id) else ""
+
+## Called when a real match ends. Only wins pay; Test Mode, guides and bot tests pay nothing.
+func reward_match(won: bool) -> int:
+	last_reward = 0
+	if won and not practice and not autotest:
+		last_reward = WIN_REWARD[clampi(difficulty, 0, 2)]
+		if not admin:
+			coins += last_reward
+			save_profile()
+	return last_reward
+
+## v1.0: default camera zoom per role. Rangers and Arcanists see a bit further.
+static func role_zoom(role: String) -> float:
+	return 1.12 if role in ["ranger", "arcanist"] else 1.0
+
+static func role_zoom_max(role: String) -> float:
+	return 1.45 if role in ["ranger", "arcanist"] else 1.3
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -52,8 +246,14 @@ func _ready() -> void:
 	if "--uitest" in args:
 		uitest = true
 		start_now = true
+	if "--admin" in args:
+		admin = true
 	if "--practice" in args:
 		practice = true
+		start_now = true
+	if "--lab" in args:
+		practice = true
+		effects_lab = true
 		start_now = true
 	if "--passivetest" in args:
 		practice = true
@@ -73,12 +273,31 @@ func _ready() -> void:
 			player_role = a.substr(7)
 		if a.begins_with("--protector="):
 			player_protector = a.substr(12)
+		if a.begins_with("--skin="):
+			cli_skin = a.substr(7)   # screenshots / testing: wear this skin without owning it
+		if a.begins_with("--guide="):
+			guide = a.substr(8)
+			if Protectors.LIST.has(guide):
+				practice = true
+				start_now = true
+				player_protector = guide
+				player_role = Protectors.LIST[guide]["role"]
 		if a.begins_with("--quality="):
 			quality = clampi(int(a.substr(10)), 0, 2)
 	shadows = quality >= 1
 	_setup_fonts()
 	sfx = Sfx.new()
 	add_child(sfx)
+	load_settings()
+	load_profile()
+	if cli_skin != "":
+		for sp in Skins.LIST:
+			if Skins.LIST[sp]["id"] == cli_skin:
+				equipped_skins[sp] = cli_skin
+				if not owned_skins.has(cli_skin):
+					owned_skins.append(cli_skin)
+	if admin:
+		DisplayServer.window_set_title("Realm of Protectors  -  ADMIN (infinite coins)")
 	if "--mute" in args:
 		sfx.muted = true
 

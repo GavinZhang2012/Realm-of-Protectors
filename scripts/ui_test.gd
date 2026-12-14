@@ -263,5 +263,46 @@ func _process(delta: float) -> void:
 		39:
 			_check(p.ability_ranks[2] == int(_want) + 1, "pressing 3 alone (out of combat) levels ability 3")
 		40:
+			# v1.0 settings: Q W E R ability keys
+			Global.move_mode = 0
+			Global.key_preset = 1
+			Global.reset_binds()
+			p.skill_points += 1
+			p.last_hurt_t = -100.0
+			p.reveal_t = -100.0
+			_want = str(p.ability_ranks[0])
+			_key(KEY_Q)
+		41:
+			_check(p.ability_ranks[0] == int(_want) + 1, "with QWER keys, Q levels ability 1")
+			# v1.0 settings: WASD movement
+			Global.move_mode = 1
+			Global.reset_binds()
+			_check(Global.action_of(KEY_E) == "ability2" and Global.action_of(KEY_W) == "move_up", "WASD + QWER moves ability 2 to E")
+			p.teleport(Vector3(-28, 0, 28))
+			p.cmd_stop()
+			game.camera_rig.snap_to(p.flat_pos())
+			_want = str(p.position.z)
+			var e := InputEventKey.new()
+			e.keycode = KEY_W
+			e.physical_keycode = KEY_W
+			e.pressed = true
+			Input.parse_input_event(e)
+		42:
+			_check(p.position.z < float(_want) - 1.5, "holding W walks up the screen (z %.1f -> %.1f)" % [float(_want), p.position.z])
+			var e2 := InputEventKey.new()
+			e2.keycode = KEY_W
+			e2.physical_keycode = KEY_W
+			e2.pressed = false
+			Input.parse_input_event(e2)
+		43:
+			_want = str(p.position.z)
+			step = 199
+		200:
+			_check(absf(p.position.z - float(_want)) < 0.3, "releasing W stops")
+			Global.move_mode = 0
+			Global.key_preset = 0
+			Global.reset_binds()
+			step = 43
+		44:
 			print("[uitest] done, %d failure(s)" % fails.size())
 			get_tree().quit()

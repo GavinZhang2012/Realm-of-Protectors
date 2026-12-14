@@ -17,6 +17,10 @@ var roam_until: float = 0.0
 var next_roam: float = 60.0     # earliest game time for the next roam
 var split_lane: String = "top"  # late-game Stalker split-push lane
 var split_t: float = 0.0
+var dodge_skill: float = 0.45   # v1.0: chance to sidestep an incoming skillshot
+var dodge_t: float = 0.0
+var dodge_until: float = 0.0
+var dodge_seen: Dictionary = {}
 
 func _init(hero, g) -> void:
 	h = hero
@@ -27,16 +31,62 @@ func _init(hero, g) -> void:
 	accuracy = [0.45, 0.8, 1.0][diff]
 	aggression = [0.8, 1.0, 1.2][diff]
 	retreat_hp = [0.2, 0.28, 0.3][diff]
+	dodge_skill = [0.2, 0.45, 0.7][diff]
 
 func update(delta: float) -> void:
 	if h.dead:
 		retreating = false
 		return
+	dodge_t -= delta
+	if dodge_t <= 0.0:
+		dodge_t = 0.1
+		_dodge()
+	if game.time < dodge_until:
+		return   # finishing a sidestep
 	think_t -= delta
 	if think_t > 0.0:
 		return
 	think_t = think_rate * randf_range(0.8, 1.2)
 	_think()
+
+## v1.0: sidestep enemy skillshots that are about to hit us (each one is judged once,
+## with a difficulty-based chance, so bots are dodgy but not perfect).
+func _dodge() -> void:
+	if h.dashing or not h.can_act() or h.root_t > 0.0 or h.recall_t > 0.0:
+		return
+	if dodge_seen.size() > 60:
+		dodge_seen.clear()
+	var me: Vector3 = h.flat_pos()
+	for p in game.projectiles:
+		if not is_instance_valid(p) or p.done or p.team == h.team or p.homing_target != null:
+			continue
+		if dodge_seen.has(p):
+			continue
+		var pp := Vector3(p.position.x, 0, p.position.z)
+		var to: Vector3 = me - pp
+		var along: float = to.dot(p.dir)
+		if along < 0.0 or along > minf(p.range_left + 1.0, p.speed * 0.8):
+			continue
+		var side: Vector3 = to - p.dir * along
+		var miss: float = side.length()
+		var need: float = p.width + h.radius + 0.4
+		if miss > need:
+			continue
+		dodge_seen[p] = true
+		if randf() > dodge_skill:
+			continue
+		var perp := Vector3(-p.dir.z, 0, p.dir.x)
+		if side.dot(perp) < 0.0:
+			perp = -perp
+		var step: float = need - miss + 1.0
+		var dest: Vector3 = me + perp * step
+		if game.nav.is_solid(dest):
+			dest = me - perp * (need + miss + 1.0)
+			step = need + miss + 1.0
+		h.cmd_move(dest)
+		last_goal = Vector3(9999, 0, 9999)
+		dodge_until = game.time + step / maxf(1.0, h.get_ms())
+		return
 
 # ------------------------------------------------------------------ helpers
 func _enemy_heroes(r: float) -> Array:
@@ -84,6 +134,30 @@ func _move(goal: Vector3) -> void:
 	if h.target != null or not h.has_path() or goal.distance_to(last_goal) > 2.0:
 		last_goal = goal
 		h.cmd_move(goal)
+	_travel_skill(goal)
+
+## v1.0: Stalkers use their leap / blink to get around the map faster (keeping mana for fights).
+func _travel_skill(goal: Vector3) -> void:
+	if h.role != "stalker" or h.dashing or h.flat_pos().distance_to(goal) < 18.0 or h.mana < h.max_mana * 0.6:
+		return
+	if not _enemy_heroes(16.0).is_empty():
+		return
+	for slot in 4:
+		var a: Dictionary = h.ability(slot)
+		if a["type"] in ["blink", "leap"] and h.can_cast(slot):
+			# aim along the path so the hop follows walkable ground
+			var nxt: Vector3 = h.path[h.path_i] if h.path_i < h.path.size() else goal
+			var dir: Vector3 = (nxt - h.flat_pos())
+			dir.y = 0.0
+			if dir.length() < 4.0:
+				return
+			var reach := float(a.get("range", a.get("dist", 8.0)))
+			var land: Vector3 = h.flat_pos() + dir.normalized() * minf(reach, dir.length())
+			if game.nav.is_solid(land) or game.nav.is_wet(land):
+				return
+			if h.cmd_cast(slot, land, null):
+				last_goal = Vector3(9999, 0, 9999)   # re-path from the landing spot
+			return
 
 func _power(list: Array) -> float:
 	var p := 0.0
@@ -354,12 +428,16 @@ func _use_abilities_on(t) -> void:
 			"buff":
 				ok = d <= maxf(h.get_range() + 3.0, 8.0)
 			"blink":
-				ok = false
+				# v1.0: an attacking blink (Vex) closes the gap; an escape blink (Morwen) is kept for retreats
+				ok = a.has("empower") and d > h.get_range() + 1.0 and d < float(a["dist"]) + 2.5
+				# ranged Protectors blink away when a melee enemy gets on top of them
+				if not a.has("empower") and h.ranged and d < 4.5 and not t.ranged:
+					ok = true
 		if not ok:
 			continue
 		var aim := _predict(t, a)
-		if a["type"] == "dash" and not a.has("dmg"):
-			aim = h.flat_pos() + (h.flat_pos() - t.flat_pos()).normalized() * 6.0
+		if (a["type"] == "dash" and not a.has("dmg")) or (a["type"] == "blink" and not a.has("empower")):
+			aim = h.flat_pos() + (h.flat_pos() - t.flat_pos()).normalized() * 7.0
 		if h.cmd_cast(slot, aim, t):
 			return
 

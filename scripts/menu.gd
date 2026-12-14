@@ -13,6 +13,7 @@ var cam: Camera3D
 var orbit: float = 0.6
 var shade: ColorRect
 var ability_row: HBoxContainer
+var skin_row: HBoxContainer
 
 ## Paints one vector icon (scripts/visuals/icons.gd).
 class IconView extends Control:
@@ -38,7 +39,13 @@ func _ready() -> void:
 	_main_screen()
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--menushot="):
-			if not "--title" in OS.get_cmdline_user_args():
+			if "--settings" in OS.get_cmdline_user_args():
+				_settings_screen()
+			elif "--guides" in OS.get_cmdline_user_args():
+				_guides_screen()
+			elif "--skins" in OS.get_cmdline_user_args():
+				_skins_screen()
+			elif not "--title" in OS.get_cmdline_user_args():
 				_setup_screen()
 			await get_tree().create_timer(1.5).timeout
 			await RenderingServer.frame_post_draw
@@ -88,6 +95,7 @@ func _process(delta: float) -> void:
 	if cam:
 		orbit += delta * 0.05
 		_place_camera()
+	_animate_preview(delta)
 
 func _clear() -> void:
 	if screen_root:
@@ -146,13 +154,89 @@ func _main_screen() -> void:
 	play.pressed.connect(_setup_screen)
 	var how := _btn("How to Play", Vector2(380, 54))
 	how.pressed.connect(_howto_screen)
+	var guides := _btn("Hero Guides  (watch how to play each)", Vector2(380, 54))
+	guides.pressed.connect(_guides_screen)
+	var skins := _btn("Skin Shop  (coins: %s)" % Global.coins_text(), Vector2(380, 54))
+	skins.pressed.connect(_skins_screen)
+	var sett := _btn("Settings  (controls and keys)", Vector2(380, 54))
+	sett.pressed.connect(_settings_screen)
 	var quit := _btn("Quit", Vector2(380, 54))
 	quit.pressed.connect(func(): get_tree().quit())
-	for b in [play, how, quit]:
+	var btns := [play, how, guides, skins, sett, quit]
+	if Global.admin:
+		# v1.2 admin copy: jump straight into the Effects Lab with the current Protector
+		var lab := _btn("EFFECTS LAB  (admin)", Vector2(380, 54))
+		lab.add_theme_color_override("font_color", Color(1.0, 0.6, 0.4))
+		lab.tooltip_text = "Test Mode at level 15 with no cooldowns, every skin unlocked. Press 1-4 to fire effects."
+		lab.pressed.connect(func():
+			Global.practice = true
+			Global.guide = ""
+			Global.effects_lab = true
+			_start())
+		btns.insert(1, lab)
+	for b in btns:
 		var c := CenterContainer.new()
 		c.add_child(b)
 		v.add_child(c)
 	v.add_child(_label("Ranked and multiplayer modes are planned for later versions.", 14, Color(0.75, 0.8, 0.9)))
+	v.add_child(_coin_badge())
+
+# ------------------------------------------------------------------ hero guides (v1.1)
+func _guides_screen() -> void:
+	_clear()
+	shade.color = Color(0.02, 0.03, 0.06, 0.5)
+	var v := VBoxContainer.new()
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", 14)
+	screen_root.add_child(v)
+	v.add_child(_heading("HERO GUIDES", 52))
+	v.add_child(_label("Watch a Protector play: every skill, the passive, when they are strong, and their best combos.\nPause, skip chapters, or take over and try it yourself at any time.", 17, Color(0.86, 0.9, 1.0)))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 16)
+	grid.add_theme_constant_override("v_separation", 10)
+	var gc := CenterContainer.new()
+	gc.add_child(grid)
+	v.add_child(gc)
+	for role in Global.ROLES:
+		for id in Protectors.for_role(role):
+			var pd: Dictionary = Protectors.LIST[id]
+			var row := HBoxContainer.new()
+			row.add_theme_constant_override("separation", 8)
+			var iv := IconView.new()
+			iv.key = "ab:" + str(pd["passive"]["name"])
+			iv.bg = pd["accent"].darkened(0.35)
+			iv.custom_minimum_size = Vector2(56, 56)
+			row.add_child(iv)
+			var b := _btn("%s, %s   (%s)" % [pd["name"], pd["title"], Global.ROLE_INFO[role]["name"]], Vector2(400, 56), 19)
+			var iid: String = id
+			b.pressed.connect(func():
+				Global.practice = true
+				Global.guide = iid
+				selected_role = Protectors.LIST[iid]["role"]
+				selected_protector = iid
+				_start())
+			row.add_child(b)
+			grid.add_child(row)
+	var back := _btn("Back", Vector2(220, 54), 20)
+	back.pressed.connect(_main_screen)
+	var bc := CenterContainer.new()
+	bc.add_child(back)
+	v.add_child(bc)
+
+# ------------------------------------------------------------------ settings (v1.0)
+func _settings_screen(back_to_setup := false) -> void:
+	_clear()
+	shade.color = Color(0.02, 0.03, 0.06, 0.45)
+	var c := CenterContainer.new()
+	screen_root.add_child(c)
+	var sp := SettingsPanel.new()
+	c.add_child(sp)
+	sp.closed.connect(func():
+		if back_to_setup:
+			_setup_screen()
+		else:
+			_main_screen())
 
 # ------------------------------------------------------------------ how to play
 func _howto_screen() -> void:
@@ -178,7 +262,7 @@ func _howto_screen() -> void:
 [b]Gold & levels[/b]: last-hit minions and monsters for gold, kill enemy Protectors (250g, more if they are on a streak) and towers. XP comes from being near dying enemies. Max level 15. Press P to shop [i]anywhere[/i] on the map. Games last about 8 minutes.
 [b]Comebacks[/b]: if your team is behind you earn extra gold and XP, and you deal extra damage to higher-level enemy Protectors. Enemies are hidden unless your team can see them.
 
-[b]Abilities[/b]: 1 2 3 and an ultimate on 4 (unlocks at level 4). You get one skill point per level: press [b]Ctrl + 1/2/3/4[/b] to learn or rank up.
+[b]Abilities[/b]: 1 2 3 and an ultimate on 4 (unlocks at level 4). You get one skill point per level: press the ability key (or click the gold [b]+[/b]) to learn or rank up. Keys can be changed in [b]Settings[/b] (1234, QWER or ZXCV, and WASD movement).
 [b]Equipment[/b]: the [color=#ffd27f]Next item[/color] card beside your abilities glows when you can afford your next recommended item - click it or press [b]5[/b]. Or tick "Auto-buy" on the setup screen.
 
 [b]Controls[/b]
@@ -229,6 +313,10 @@ func _setup_screen() -> void:
 	ability_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	ability_row.add_theme_constant_override("separation", 26)
 	v.add_child(ability_row)
+	skin_row = HBoxContainer.new()
+	skin_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	skin_row.add_theme_constant_override("separation", 12)
+	v.add_child(skin_row)
 	detail_label = RichTextLabel.new()
 	detail_label.bbcode_enabled = true
 	detail_label.custom_minimum_size = Vector2(0, 230)
@@ -270,7 +358,9 @@ func _setup_screen() -> void:
 	qual.selected = Global.quality
 	qual.custom_minimum_size = Vector2(200, 40)
 	qual.tooltip_text = "Low is fastest on slow PCs. High adds shadows, glow, grass and particles."
-	qual.item_selected.connect(func(i): Global.set_quality(i))
+	qual.item_selected.connect(func(i):
+		Global.set_quality(i)
+		Global.save_settings())
 	opts.add_child(qual)
 	var sl := Label.new()
 	sl.text = "Sound:"
@@ -287,7 +377,9 @@ func _setup_screen() -> void:
 		if Global.sfx:
 			Global.sfx.volume = x
 	)
-	vol.drag_ended.connect(func(_c): Global.sound("hit", null, 0.0, 0.0))
+	vol.drag_ended.connect(func(_c):
+		Global.sound("hit", null, 0.0, 0.0)
+		Global.save_settings())
 	opts.add_child(vol)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -296,15 +388,42 @@ func _setup_screen() -> void:
 	var back := _btn("Back", Vector2(180, 56), 20)
 	back.pressed.connect(_main_screen)
 	row.add_child(back)
+	var sett := _btn("Settings", Vector2(180, 56), 20)
+	sett.pressed.connect(func():
+		Global.player_role = selected_role
+		Global.player_protector = selected_protector
+		_settings_screen(true))
+	row.add_child(sett)
 	var test := _btn("TEST MODE", Vector2(220, 56), 22)
 	test.tooltip_text = "Try your Protector's skills on dummies that cannot move. Change your level, turn off cooldowns, and see your damage."
 	test.pressed.connect(func():
 		Global.practice = true
+		Global.effects_lab = false
+		Global.guide = ""
 		_start())
 	row.add_child(test)
+	var gbtn := _btn("HERO GUIDE", Vector2(200, 56), 20)
+	gbtn.tooltip_text = "Watch this Protector play: every skill, the passive, when they are strong and their best combos."
+	gbtn.pressed.connect(func():
+		Global.practice = true
+		Global.guide = selected_protector
+		_start())
+	row.add_child(gbtn)
+	if Global.admin:
+		var lab := _btn("EFFECTS LAB", Vector2(200, 56), 20)
+		lab.add_theme_color_override("font_color", Color(1.0, 0.6, 0.4))
+		lab.tooltip_text = "Admin: Test Mode at level 15, no cooldowns, every skin unlocked."
+		lab.pressed.connect(func():
+			Global.practice = true
+			Global.guide = ""
+			Global.effects_lab = true
+			_start())
+		row.add_child(lab)
 	var start := _btn("START MATCH", Vector2(360, 56), 26)
 	start.pressed.connect(func():
 		Global.practice = false
+		Global.effects_lab = false
+		Global.guide = ""
 		_start())
 	row.add_child(start)
 	var initial: String = Global.player_role if Global.player_role in Global.ROLES else "arcanist"
@@ -373,6 +492,7 @@ func _pick_protector(id: String) -> void:
 		var nl := _label("%s  %s" % [keys[i].substr(0, 1), a2["name"]], 14, Color(1, 0.88, 0.55))
 		col.add_child(nl)
 		ability_row.add_child(col)
+	_skin_row_refresh()
 
 func _start() -> void:
 	if selected_role != "":
@@ -382,3 +502,259 @@ func _start() -> void:
 	if not Protectors.LIST.has(Global.player_protector) or Protectors.LIST[Global.player_protector]["role"] != Global.player_role:
 		Global.player_protector = Protectors.for_role(Global.player_role)[0]
 	get_tree().change_scene_to_file("res://scenes/game.tscn")
+
+# ------------------------------------------------------------------ skin shop (v1.2)
+var shop_pid := "brakka"
+var shop_preview_skin := true       # preview shows the skin (true) or the default look
+var shop_vp: SubViewport
+var shop_holder: Node3D
+var shop_model: Node3D
+var shop_t: float = 0.0
+var shop_info: RichTextLabel
+var shop_buy: Button
+var shop_coins: Label
+var shop_list: VBoxContainer
+var shop_toggle: Button
+
+## Coins / ADMIN badge shown in the top-right corner of the menus.
+func _coin_badge() -> Control:
+	var l := Label.new()
+	l.text = ("ADMIN  -  coins: Infinite" if Global.admin else "Coins: %s" % Global.coins_text())
+	l.add_theme_font_size_override("font_size", 22)
+	l.add_theme_color_override("font_color", Color(1.0, 0.5, 0.35) if Global.admin else Color(1, 0.85, 0.35))
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
+
+func _skins_screen() -> void:
+	_clear()
+	shade.color = Color(0.02, 0.03, 0.06, 0.55)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	screen_root.add_child(_panel(v))
+	v.add_child(_heading("SKIN SHOP", 48))
+	shop_coins = _label("", 22, Color(1, 0.85, 0.35))
+	v.add_child(shop_coins)
+	v.add_child(_label("Win matches to earn coins: +80 on Easy, +120 on Normal, +160 on Hard. Test Mode and Hero Guides pay nothing.", 15, Color(0.8, 0.85, 0.95)))
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 22)
+	h.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(h)
+	# left: the list of skins
+	shop_list = VBoxContainer.new()
+	shop_list.add_theme_constant_override("separation", 6)
+	h.add_child(shop_list)
+	# middle: live 3D preview
+	var svc := SubViewportContainer.new()
+	svc.stretch = true
+	svc.custom_minimum_size = Vector2(520, 520)
+	h.add_child(svc)
+	shop_vp = SubViewport.new()
+	shop_vp.own_world_3d = true
+	shop_vp.transparent_bg = true
+	shop_vp.msaa_3d = Viewport.MSAA_4X
+	svc.add_child(shop_vp)
+	_build_preview_stage()
+	# right: description and buttons
+	var r := VBoxContainer.new()
+	r.add_theme_constant_override("separation", 10)
+	r.custom_minimum_size = Vector2(380, 0)
+	h.add_child(r)
+	shop_info = RichTextLabel.new()
+	shop_info.bbcode_enabled = true
+	shop_info.custom_minimum_size = Vector2(380, 300)
+	shop_info.add_theme_font_size_override("normal_font_size", 17)
+	r.add_child(shop_info)
+	shop_toggle = _btn("Show default look", Vector2(380, 46), 18)
+	shop_toggle.pressed.connect(func():
+		shop_preview_skin = not shop_preview_skin
+		_shop_select(shop_pid))
+	r.add_child(shop_toggle)
+	shop_buy = _btn("", Vector2(380, 60), 22)
+	shop_buy.pressed.connect(_shop_action)
+	r.add_child(shop_buy)
+	var back := _btn("Back", Vector2(220, 50), 20)
+	back.pressed.connect(func():
+		shop_vp = null
+		_main_screen())
+	var bc := CenterContainer.new()
+	bc.add_child(back)
+	v.add_child(bc)
+	_shop_select(shop_pid)
+
+func _build_preview_stage() -> void:
+	var stage := Node3D.new()
+	shop_vp.add_child(stage)
+	var env := WorldEnvironment.new()
+	var e := Environment.new()
+	e.background_mode = Environment.BG_CLEAR_COLOR
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	e.ambient_light_color = Color(0.55, 0.6, 0.75)
+	e.ambient_light_energy = 1.1
+	e.glow_enabled = true
+	e.glow_intensity = 0.9
+	e.glow_bloom = 0.15
+	e.glow_hdr_threshold = 1.0
+	env.environment = e
+	stage.add_child(env)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-45, 35, 0)
+	sun.light_energy = 1.3
+	stage.add_child(sun)
+	var rim := OmniLight3D.new()
+	rim.position = Vector3(-3, 4, -4)
+	rim.omni_range = 12.0
+	rim.light_energy = 2.0
+	rim.light_color = Color(0.6, 0.75, 1.0)
+	stage.add_child(rim)
+	var c := Camera3D.new()
+	c.fov = 38.0
+	c.position = Vector3(0, 3.8, 11.5)
+	stage.add_child(c)
+	c.look_at(Vector3(0, 2.1, 0), Vector3.UP)
+	c.current = true
+	# pedestal
+	var ped := MeshInstance3D.new()
+	ped.mesh = Models.cyl(2.2, 2.4, 0.35, 32)
+	ped.material_override = Models.mat(Color(0.2, 0.21, 0.26), 0.6)
+	ped.position = Vector3(0, -0.18, 0)
+	stage.add_child(ped)
+	shop_holder = Node3D.new()
+	stage.add_child(shop_holder)
+
+func _shop_select(pid: String) -> void:
+	shop_pid = pid
+	var pd: Dictionary = Protectors.LIST[pid]
+	var sk: Dictionary = Skins.for_hero(pid)
+	shop_coins.text = "ADMIN  -  Coins: Infinite (every skin unlocked)" if Global.admin else "Your coins: %s" % Global.coins_text()
+	# list
+	for ch in shop_list.get_children():
+		shop_list.remove_child(ch)
+		ch.queue_free()
+	for id in Protectors.LIST:
+		var s: Dictionary = Skins.for_hero(id)
+		var state: String = "EQUIPPED" if Global.equipped_skin(id) == s["id"] else ("OWNED" if Global.owns_skin(s["id"]) else "%d coins" % s["price"])
+		var b := _btn("%s  -  %s\n%s" % [Protectors.LIST[id]["name"], s["name"], state], Vector2(300, 56), 16)
+		b.toggle_mode = true
+		b.button_pressed = id == pid
+		var iid: String = id
+		b.pressed.connect(func(): _shop_select(iid))
+		shop_list.add_child(b)
+	# preview model
+	if shop_model != null:
+		shop_model.queue_free()
+	shop_model = Models.hero(pd, 0, sk if shop_preview_skin else {})
+	shop_model.scale = Vector3.ONE * 1.3
+	shop_holder.add_child(shop_model)
+	for ch in shop_holder.get_children():
+		if ch is MeshInstance3D:
+			ch.queue_free()
+	var fxc: Color = sk["fx"] if shop_preview_skin else pd["accent"]
+	var q := QuadMesh.new()
+	q.size = Vector2(4.6, 4.6)
+	q.orientation = PlaneMesh.FACE_Y
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.albedo_texture = VfxTex.rune()
+	m.albedo_color = Color(fxc.r * 1.8, fxc.g * 1.8, fxc.b * 1.8, 1.0)
+	var rune := MeshInstance3D.new()
+	rune.name = "Rune"
+	rune.mesh = q
+	rune.material_override = m
+	rune.position = Vector3(0, 0.02, 0)
+	shop_holder.add_child(rune)
+	shop_t = 0.0
+	# text and button
+	var owned: bool = Global.owns_skin(sk["id"])
+	var equipped: bool = Global.equipped_skin(pid) == sk["id"]
+	shop_info.text = "[font_size=26][b]%s[/b][/font_size]\n[color=#ffd27f]Skin for %s, %s[/color]\n\n%s\n\n[color=#9fe0ff]Changes:[/color] new colours and armour, themed parts, a glowing aura around your feet, and every ability and weapon trail in the skin's colour.\n\n[b]Price:[/b] %s" % [
+		sk["name"], pd["name"], pd["title"], sk["desc"], "Owned" if owned else "%d coins" % sk["price"]]
+	shop_toggle.text = "Show default look" if shop_preview_skin else "Show %s" % sk["name"]
+	if equipped:
+		shop_buy.text = "Unequip (use default look)"
+	elif owned:
+		shop_buy.text = "Equip %s" % sk["name"]
+	else:
+		shop_buy.text = "Buy for %d coins" % sk["price"]
+		shop_buy.disabled = Global.coins < int(sk["price"])
+		if shop_buy.disabled:
+			shop_buy.text = "Need %d coins  (you have %d)" % [sk["price"], Global.coins]
+		return
+	shop_buy.disabled = false
+
+func _shop_action() -> void:
+	var sk: Dictionary = Skins.for_hero(shop_pid)
+	if Global.equipped_skin(shop_pid) == sk["id"]:
+		Global.equip_skin(shop_pid, "")
+	elif Global.owns_skin(sk["id"]):
+		Global.equip_skin(shop_pid, sk["id"])
+	elif Global.buy_skin(sk["id"]):
+		Global.equip_skin(shop_pid, sk["id"])
+		Global.sound("levelup", null, 0.0, 0.0)
+	shop_preview_skin = true
+	_shop_select(shop_pid)
+
+## Turn the preview and play a little attack pose every few seconds.
+func _animate_preview(delta: float) -> void:
+	if shop_vp == null or not is_instance_valid(shop_model):
+		return
+	shop_t += delta
+	shop_model.rotation.y = shop_t * 0.7
+	var rn := shop_holder.get_node_or_null("Rune")
+	if rn != null:
+		rn.rotation.y += delta * 0.6
+	var ph := fmod(shop_t, 3.0)
+	var arm: Node3D = shop_model.get_node_or_null("ArmR")
+	var arm_l: Node3D = shop_model.get_node_or_null("ArmL")
+	if arm != null:
+		var k := 0.0
+		if ph > 2.0:
+			var p := (ph - 2.0) / 1.0
+			k = -2.4 * sin(p * PI) if p < 0.5 else lerpf(-2.4, 0.5, (p - 0.5) * 2.0) * (1.0 - smoothstep(0.7, 1.0, p))
+		arm.rotation.x = k
+	if arm_l != null:
+		arm_l.rotation.x = sin(shop_t * 2.0) * 0.08
+	var sp: Node3D = shop_model.get_node_or_null("Spin")
+	if sp != null and str(shop_model.get_meta("extra", "")) != "wings":
+		sp.rotation.y = shop_t * 1.5
+
+## Skin picker on the setup screen: Default / the hero's skin (if owned).
+func _skin_row_refresh() -> void:
+	if skin_row == null or not is_instance_valid(skin_row):
+		return
+	for ch in skin_row.get_children():
+		skin_row.remove_child(ch)
+		ch.queue_free()
+	var sk: Dictionary = Skins.for_hero(selected_protector)
+	if sk.is_empty():
+		return
+	var l := Label.new()
+	l.text = "Skin:"
+	l.add_theme_font_size_override("font_size", 18)
+	skin_row.add_child(l)
+	var cur := Global.equipped_skin(selected_protector)
+	var d := _btn("Default", Vector2(150, 40), 17)
+	d.toggle_mode = true
+	d.button_pressed = cur == ""
+	d.pressed.connect(func():
+		Global.equip_skin(selected_protector, "")
+		_skin_row_refresh())
+	skin_row.add_child(d)
+	var owned: bool = Global.owns_skin(sk["id"])
+	var s := _btn(str(sk["name"]) if owned else "%s  (%d coins - Skin Shop)" % [sk["name"], sk["price"]], Vector2(260, 40), 17)
+	s.toggle_mode = true
+	s.button_pressed = cur == sk["id"]
+	s.pressed.connect(func():
+		if Global.owns_skin(sk["id"]):
+			Global.equip_skin(selected_protector, sk["id"])
+			_skin_row_refresh()
+		else:
+			Global.player_role = selected_role
+			Global.player_protector = selected_protector
+			shop_pid = selected_protector
+			_skins_screen())
+	skin_row.add_child(s)
+	var c := _label("Coins: %s" % Global.coins_text(), 17, Color(1, 0.85, 0.35))
+	skin_row.add_child(c)

@@ -87,6 +87,8 @@ var anim_t: float = 0.0
 
 # --- visuals (procedural animation)
 var walk_phase: float = 0.0
+var yaw_target: float = 0.0          # v1.0: models turn smoothly toward this
+var yaw_init: bool = false
 var idle_phase: float = randf() * 10.0
 var flash_t: float = 0.0
 var _base_scale := Vector3.ZERO
@@ -223,6 +225,8 @@ func _animate(delta: float) -> void:
 		_base_scale = model.scale
 	var spd := Vector2(vel.x, vel.z).length()
 	var k := minf(1.0, delta * 12.0)
+	# v1.0: turn smoothly (about 0.1 s for a half turn) instead of snapping
+	model.rotation.y = lerp_angle(model.rotation.y, yaw_target, minf(1.0, delta * 20.0))
 	if spd > 0.8 and not dashing:
 		walk_phase += delta * clampf(spd, 3.0, 12.0) * 1.7
 		var s := sin(walk_phase)
@@ -397,6 +401,14 @@ func take_damage(amount: float, dtype: String, source, show_number := true) -> f
 		if source.kind == "hero":
 			last_hero_attacker = source
 			last_hero_attacker_t = game.time
+	# v1.0 match stats (bot-match balance reports)
+	if source != null and is_instance_valid(source) and source.kind == "hero" and source.team != team:
+		if kind == "hero":
+			source.st_hero += total
+		elif structure:
+			source.st_struct += total
+	if kind == "hero":
+		set("st_taken", float(get("st_taken")) + total)
 	if game and game.practice != null:
 		game.practice.on_damage(self, source, total)
 	if show_number and game:
@@ -506,8 +518,10 @@ func face(dir: Vector3) -> void:
 	dir.y = 0.0
 	if dir.length_squared() > 0.0001:
 		facing = dir.normalized()
-		if model:
-			model.rotation.y = atan2(facing.x, facing.z)
+		yaw_target = atan2(facing.x, facing.z)
+		if model and (structure or not yaw_init or not visible):
+			model.rotation.y = yaw_target
+			yaw_init = true
 
 func set_destination(dest: Vector3) -> void:
 	path = game.nav.find_path(flat_pos(), Vector3(dest.x, 0, dest.z))
