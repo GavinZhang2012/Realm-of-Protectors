@@ -231,6 +231,7 @@ func _process(delta: float) -> void:
 	await get_tree().process_frame
 	_check(pr.guide == null and not game.player.guided and pr.panel.visible, "Try it yourself hands control back to the player")
 	await _v12_checks()
+	await _v13_checks()
 	print("[passivetest] done, %d failure(s)" % fails.size())
 	get_tree().quit()
 
@@ -330,3 +331,99 @@ func _v12_checks() -> void:
 		game.time = tm
 		_check(late > early * 3.0, "towers hit Protectors much harder late (bonus %d at 3:00, %d at 12:00)" % [early, late])
 		_remove([hv])
+
+# ------------------------------------------------------------------ v1.3 checks (HoK-style items)
+func _v13_checks() -> void:
+	# every recipe is valid and costs more than its parts; every Protector has a 6-item build
+	var data_ok := true
+	for id in Items.LIST:
+		var it: Dictionary = Items.LIST[id]
+		var parts := 0
+		for c in it.get("from", []):
+			if not Items.LIST.has(c):
+				data_ok = false
+				print("[passivetest] %s: unknown part %s" % [id, c])
+				continue
+			parts += int(Items.LIST[c]["cost"])
+		if parts >= int(it["cost"]) or not Icons.ITEM.has(id):
+			data_ok = false
+			print("[passivetest] %s: parts %d vs cost %d, icon %s" % [id, parts, it["cost"], Icons.ITEM.has(id)])
+	for pid in Protectors.LIST:
+		var b: Array = Items.build_for(pid, Protectors.LIST[pid]["role"])
+		if b.size() != 6:
+			data_ok = false
+			print("[passivetest] %s build has %d items" % [pid, b.size()])
+	_check(data_ok, "item data: every recipe is valid and costs more than its parts, every Protector has a 6-item build")
+	# parts merge into the finished item and their cost is subtracted
+	var k := _make("kaida", 0, spot + Vector3(0, 0, 5))
+	k.gold = 10000.0
+	k.buy("iron_fang")
+	k.buy("iron_fang")
+	var full: int = Items.LIST["serrated_blade"]["cost"]
+	var disc: int = k.price_of("serrated_blade")
+	var g0: float = k.gold
+	k.buy("serrated_blade")
+	_check(disc == full - 700 and k.items == ["serrated_blade"] and absf(g0 - k.gold - disc) < 0.5,
+		"two Iron Fangs merge into a Serrated Blade for %dg instead of %dg" % [disc, full])
+	k.buy("storm_blade")   # uses the Serrated Blade, buys the missing Iron Fang inside the price
+	_check(k.items == ["storm_blade"] and k.has_item_passive("charged"), "Stormbreaker Blade completes from the Serrated Blade and gives its unique passive")
+	# HoK rules: one pair of boots, jungle items need Smite, 6 slots
+	k.buy("swift_boots")
+	_check(k.can_buy("mystic_steps") == "" and k.can_buy("swift_boots") != "", "boots upgrade from Swift Boots, and only one pair")
+	_check(k.can_buy("hunters_talon").begins_with("Jungle items need Smite"), "jungle items are only for Protectors with Smite")
+	_remove([k])
+	# quick buy follows the build one part at a time
+	var l := _make("lyra", 0, spot + Vector3(0, 0, 5))
+	l.gold = 350.0
+	var first: String = l.next_buy()
+	l.gold = 0.0
+	var q2: String = l.next_buy()
+	_check(first != "" and Items.tier(first) == 1, "quick buy suggests an affordable part first (%s, then aims for %s)" % [first, q2])
+	_remove([l])
+	# jungle item evolves with monster kills
+	var v := _make("vex", 0, spot + Vector3(0, 0, 5))
+	v.gold = 2000.0
+	v.buy("hunters_talon")
+	v.buy("bloodfang_talon")
+	var ad0: float = v.get_ad()
+	for i in 12:
+		v.on_monster_kill(false)
+	_check(v.jungle_stacks == Items.MAX_STACKS and v.get_ad() > ad0 + 20.0, "Bloodfang Talon evolves at 12 monster kills (AD %d -> %d)" % [ad0, v.get_ad()])
+	_remove([v])
+	# unique passives
+	var g := _make("grit", 0, spot + Vector3(0, 0, 5))
+	g.gold = 99999.0
+	var cm0: float = g.crit_mult()
+	g.buy("sunforged")
+	_check(cm0 == 1.75 and g.crit_mult() == 2.25, "Sunfire Edge: crits deal 225%")
+	g.buy("doombringer")
+	_check(absf(g.armor_pen - 0.35) < 0.01 + 0.08, "Doombringer gives armor penetration (%d%%)" % int(g.armor_pen * 100))
+	var d := _target()
+	d.armor = 100.0
+	d.position = g.position + Vector3(2, 0, 0)
+	g.buy("warlord_axe")
+	g.deliver_attack(d)
+	g.deliver_attack(d)
+	_check(absf(d.armor_shred() - 0.12) < 0.001, "Rend strips 6%% armor per hit (now %d%%)" % int(d.armor_shred() * 100))
+	_remove([d])
+	var b := _make("brakka", 1, spot + Vector3(0, 0, 8))
+	b.gold = 99999.0
+	b.buy("phoenix_plume")
+	b.buy("glacial_plate")
+	b.take_damage(b.max_hp * 5.0, "true", g)
+	_check(not b.dead and b.reviving, "Rebirth: a deadly hit makes you rise again instead of dying")
+	await get_tree().create_timer(2.3).timeout
+	_check(not b.dead and not b.reviving and b.hp > b.max_hp * 0.3, "Rebirth: back up with 40%% health after 2 s (%d%%)" % int(b.hp_ratio() * 100))
+	var as0: float = g.get_as()
+	b.invulnerable = false
+	g.position = b.position + Vector3(2, 0, 0)
+	g.deliver_attack(b)
+	_check(g.get_as() < as0 * 0.85, "Frostbite slows the attack speed of whoever hits Glacial Plate (%.2f -> %.2f)" % [as0, g.get_as()])
+	_remove([g, b])
+	# selling refunds 60%
+	var s := _make("solis", 0, spot + Vector3(0, 0, 5))
+	s.gold = 400.0
+	s.buy("ember_shard")
+	s.sell(0)
+	_check(absf(s.gold - 240.0) < 0.5 and s.items.is_empty(), "selling refunds 60%")
+	_remove([s])

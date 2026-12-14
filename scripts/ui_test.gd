@@ -67,7 +67,7 @@ func _process(delta: float) -> void:
 			game.hud._try_buy("ember_shard")
 			game.hud._try_buy("swift_boots")
 			_check(p.items == ["ember_shard", "swift_boots"], "buying two items away from base (%s)" % str(p.items))
-			_check(absf(p.gold - 1050.0) < 5.0, "gold was spent (%d left)" % int(p.gold))
+			_check(absf(p.gold - 1300.0) < 5.0, "gold was spent (%d left)" % int(p.gold))
 			p.gold += 600
 			game.hud._try_buy("arcane_slippers")
 			_check("arcane_slippers" in p.items and not "swift_boots" in p.items, "boots upgrade replaces Swift Boots")
@@ -76,8 +76,8 @@ func _process(delta: float) -> void:
 		3:
 			_check(not game.hud.shop_open(), "Esc closes the shop")
 			# quick-buy: key 5 buys the next recommended item
-			_want = game.hud.next_item()
 			p.gold += 5000
+			_want = game.hud.next_item()
 			_key(KEY_5)
 			step = 100
 		101:

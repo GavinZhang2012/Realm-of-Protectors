@@ -10,7 +10,6 @@ var accuracy: float = 0.8
 var retreat_hp: float = 0.28
 var retreating: bool = false
 var build: Array = []
-var build_i: int = 0
 var last_goal: Vector3 = Vector3(9999, 0, 9999)
 var roam_target = null          # v0.6: enemy Protector we are walking over to gank
 var roam_until: float = 0.0
@@ -25,7 +24,7 @@ var dodge_seen: Dictionary = {}
 func _init(hero, g) -> void:
 	h = hero
 	game = g
-	build = Items.BUILDS[h.role]
+	build = Items.build_for(h.pid, h.role)
 	var diff: int = Global.difficulty if h.team == 1 else 1
 	think_rate = [0.45, 0.28, 0.16][diff]
 	accuracy = [0.45, 0.8, 1.0][diff]
@@ -474,41 +473,35 @@ func _retreat(enemies: Array) -> void:
 				last_goal = Vector3(9999, 0, 9999)
 
 func _next_item_cost() -> int:
-	if build_i >= build.size():
+	var id: String = h.next_buy(build)
+	if id == "":
 		return 999999
-	return h.price_of(build[build_i])
+	return h.price_of(id)
 
+## v1.3 HoK-style: buy the next component of the build as soon as it is affordable (they merge
+## into the finished item automatically). With a full bag, sell the cheapest leftover piece.
 func _shop() -> void:
 	var guard := 0
-	while build_i < build.size() and guard < 12:
+	while guard < 12:
 		guard += 1
-		var id: String = build[build_i]
-		if id in h.items:
-			build_i += 1
-			continue
+		var id: String = h.next_buy(build)
+		if id == "":
+			break
 		var reason: String = h.can_buy(id)
 		if reason == "":
 			h.buy(id)
-			build_i += 1
 			continue
 		if reason.begins_with("Inventory full"):
 			var cheapest := -1
 			var cc := 999999
 			for i in h.items.size():
 				var it: Dictionary = Items.LIST[h.items[i]]
-				if it["cat"] != "boots" and int(it["cost"]) < cc and int(it["cost"]) < 1500:
+				if it["cat"] != "boots" and it["cat"] != "jungle" and not h.items[i] in build and int(it["cost"]) < cc:
 					cc = int(it["cost"])
 					cheapest = i
-			if cheapest == -1:
-				build_i += 1
-				continue
-			if h.gold + cc * 0.7 >= h.price_of(id):
+			if cheapest != -1 and h.gold + cc * Items.SELL_RATE >= h.price_of(id):
 				h.sell(cheapest)
 				continue
-			break
-		if reason.begins_with("You can only carry") or reason.begins_with("You already"):
-			build_i += 1
-			continue
 		break
 
 # ------------------------------------------------------------------ laning

@@ -58,6 +58,14 @@ Main menu > **Hero Guides** (or **HERO GUIDE** on the setup screen, or **Watch t
 ### Admin copy
 `run_game_admin.bat` starts the same game in admin mode: **infinite coins**, **every skin unlocked**, and an **EFFECTS LAB** button on the main menu and setup screen. The lab is Test Mode at level 15 with no cooldowns, so you can fire every ability and ultimate straight away. The admin copy keeps its own save file (`profile_admin.cfg`), so your real coins and skins are never touched.
 
+## Equipment (v1.3, Honor of Kings style)
+- **Recipes in 3 tiers** (Basic, Intermediate, Advanced). Buy the parts whenever you can afford them: they merge into the finished item and their cost is subtracted.
+- **Unique Passives** on every Advanced item, for example Charged Edge, Venom Storm, Rend, Armor Breaker, Witchfire, Chill, Guardian, Frostbite and **Rebirth** (Phoenix Plume revives you once every 150 s).
+- **Jungle items** (Stalkers with Smite only) evolve after 12 monster stacks.
+- **Quick buy:** the card beside your abilities, or key **5**, buys the next piece of your Protector's 6-item build.
+- **The Armory** (P) has tabs (Recommended, Attack, Magic, Defense, Movement, Jungle), items sorted by tier, and a detail pane with the recipe (parts you own glow green), "Builds into", and Buy / Sell. Double-click or right-click an item to buy it.
+- Rules: 6 slots, one pair of boots, one jungle item, and selling refunds 60%.
+
 ## Map rules
 - **Lanes:** every lane has 3 towers (outer, inner, base). Breaking **any** lane's base tower opens the enemy Core, and your minions in that lane become Empowered (+50% health and damage).
 - **Sustain:** after 5 s without taking damage you regenerate 1.2% health and 1.5% mana per second. Stalkers heal 11% (16% from big monsters) and get 10% mana back for each monster they kill; other roles heal 4%.

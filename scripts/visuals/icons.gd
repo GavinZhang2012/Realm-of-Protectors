@@ -39,24 +39,36 @@ const ABILITY := {
 
 ## item id -> [glyph, glyph colour]
 const ITEM := {
-	"iron_fang": ["fang", IVORY], "quick_dagger": ["dagger", STEEL], "hunters_talon": ["claw", Color(0.95, 0.8, 0.5)],
+	# attack
+	"iron_fang": ["fang", IVORY], "quick_dagger": ["dagger", STEEL], "lucky_coin": ["star", GOLD],
+	"vampire_tooth": ["fang", Color(1.0, 0.4, 0.4)], "serrated_blade": ["sword", Color(0.8, 0.8, 0.85)],
+	"gale_bow": ["bow", Color(0.75, 0.95, 0.85)], "blood_axe": ["axe", Color(0.9, 0.35, 0.35)],
 	"storm_blade": ["sword", Color(0.6, 0.85, 1.0)], "crimson_reaver": ["axe", Color(1.0, 0.45, 0.4)],
-	"gale_bow": ["bow", Color(0.75, 0.95, 0.85)], "viper_edge": ["dagger", Color(0.55, 1.0, 0.5)],
-	"sunforged": ["greatsword", GOLD], "warlord_axe": ["axe", STEEL],
+	"viper_edge": ["dagger", Color(0.55, 1.0, 0.5)], "sunforged": ["greatsword", GOLD],
+	"warlord_axe": ["axe", STEEL], "doombringer": ["greatsword", Color(0.6, 0.3, 0.7)],
+	# magic
 	"ember_shard": ["gem", Color(1.0, 0.5, 0.25)], "sapphire_vial": ["potion", Color(0.35, 0.6, 1.0)],
-	"sage_lantern": ["lantern", Color(1.0, 0.85, 0.4)], "witch_moon": ["moon", Color(0.85, 0.8, 1.0)],
+	"rune_ring": ["orb", Color(0.6, 0.75, 1.0)], "sage_lantern": ["lantern", Color(1.0, 0.85, 0.4)],
+	"mystic_tome": ["book", Color(0.45, 0.6, 1.0)], "witch_moon": ["moon", Color(0.85, 0.8, 1.0)],
 	"void_codex": ["book", Color(0.55, 0.35, 0.85)], "starweave": ["staff", Color(0.7, 0.85, 1.0)],
-	"soul_lantern": ["lantern", Color(0.45, 1.0, 0.9)],
+	"soul_lantern": ["lantern", Color(0.45, 1.0, 0.9)], "grimoire": ["flame", Color(1.0, 0.5, 0.2)],
+	"frost_orb": ["orb", Color(0.6, 0.95, 1.0)],
+	# defense
 	"vital_gem": ["heart", Color(1.0, 0.3, 0.35)], "oak_plate": ["chest", Color(0.65, 0.48, 0.3)],
-	"mistcloak": ["cloak", Color(0.55, 0.7, 0.85)], "heart_mountain": ["mountain", Color(0.7, 0.65, 0.6)],
-	"titan_aegis": ["tower_shield", GOLD], "bramble_mail": ["thorn", Color(0.55, 0.75, 0.3)],
-	"phoenix_plume": ["feather", Color(1.0, 0.55, 0.25)],
-	"unbroken_will": ["heart", Color(0.75, 0.85, 1.0)],
+	"mistcloak": ["cloak", Color(0.55, 0.7, 0.85)], "chain_vest": ["chest", Color(0.7, 0.72, 0.78)],
+	"ward_cloak": ["cloak", Color(0.6, 0.55, 0.95)], "giant_belt": ["heart", Color(1.0, 0.55, 0.45)],
+	"heart_mountain": ["mountain", Color(0.7, 0.65, 0.6)], "titan_aegis": ["tower_shield", GOLD],
+	"bramble_mail": ["thorn", Color(0.55, 0.75, 0.3)], "glacial_plate": ["shield", Color(0.65, 0.9, 1.0)],
+	"unbroken_will": ["heart", Color(0.75, 0.85, 1.0)], "phoenix_plume": ["feather", Color(1.0, 0.55, 0.25)],
+	# boots
 	"swift_boots": ["boot", Color(0.65, 0.45, 0.28)], "warrior_treads": ["boot", Color(0.75, 0.78, 0.85)],
 	"arcane_slippers": ["boot", Color(0.7, 0.5, 1.0)], "swiftstrike_greaves": ["boot", Color(1.0, 0.5, 0.4)],
 	"mystic_steps": ["boot", Color(0.5, 0.75, 1.0)],
+	# jungle
+	"hunters_talon": ["claw", Color(0.95, 0.8, 0.5)], "bloodfang_talon": ["claw", Color(1.0, 0.4, 0.35)],
+	"ironbark_talon": ["paw", Color(0.75, 0.6, 0.4)], "moonfire_talon": ["claw", Color(0.65, 0.6, 1.0)],
 }
-const CAT_BG := {"attack": Color(0.55, 0.18, 0.15), "magic": Color(0.35, 0.2, 0.6), "defense": Color(0.18, 0.42, 0.28), "boots": Color(0.45, 0.36, 0.18)}
+const CAT_BG := {"attack": Color(0.55, 0.18, 0.15), "magic": Color(0.35, 0.2, 0.6), "defense": Color(0.18, 0.42, 0.28), "boots": Color(0.45, 0.36, 0.18), "jungle": Color(0.2, 0.4, 0.15)}
 const SPELL := {"flash": ["bolt", Color(1.0, 0.95, 0.45), Color(0.6, 0.5, 0.1)],
 	"heal": ["cross", Color(0.6, 1.0, 0.6), Color(0.15, 0.45, 0.2)],
 	"smite": ["burst", Color(1.0, 0.65, 0.25), Color(0.55, 0.25, 0.08)],

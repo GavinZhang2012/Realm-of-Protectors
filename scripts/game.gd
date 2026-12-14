@@ -717,6 +717,7 @@ func on_unit_killed(victim, killer) -> void:
 			var ct: Dictionary = Monster.CAMP_TYPES[camp["type"]]
 			if kh != null:
 				kh.cs += 1
+				kh.on_monster_kill(victim.is_boss or victim.max_hp > 1000.0)
 				if kh.role == "stalker":
 					# Stalker role passive: feed on the hunt (v0.8: much stronger, so junglers recall less)
 					var big_m: bool = victim.is_boss or victim.max_hp > 1000.0

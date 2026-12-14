@@ -158,17 +158,9 @@ func quick_buy_rect() -> Rect2:
 	var r := _panel_rect()
 	return Rect2(r.end.x + 4.0, r.position.y + 10.0, 200.0, PANEL_H - 10.0)
 
-## The next item from your role's recommended build that you can still buy ("" when done).
+## v1.3 HoK quick buy: the next part (or finished item) of your Protector's build ("" when done).
 func next_item() -> String:
-	var p: Hero = game.player
-	for id in Items.BUILDS[p.role]:
-		if id in p.items:
-			continue
-		var why: String = p.can_buy(id)
-		if why.begins_with("You can only carry") or why.begins_with("You already"):
-			continue
-		return id
-	return ""
+	return game.player.next_buy()
 
 func quick_buy() -> void:
 	var p: Hero = game.player
@@ -178,8 +170,9 @@ func quick_buy() -> void:
 		return
 	var why: String = p.can_buy(id)
 	if why == "":
+		var merged: bool = not p.components_used(id).is_empty()
 		p.buy(id)
-		announce("Bought %s!" % Items.LIST[id]["name"], Color(1, 0.85, 0.3), 1.6)
+		announce(("%s completed!" if merged else "Bought %s!") % Items.LIST[id]["name"], Color(1, 0.85, 0.3), 1.6)
 		game.fx.number(p.position + Vector3(0, 4.5, 0), "+ " + Items.LIST[id]["name"], Color(1, 0.85, 0.3))
 		if shop_panel.visible:
 			_rebuild_shop_items()
@@ -820,9 +813,11 @@ func _draw_bottom() -> void:
 		if i < p.items.size():
 			var id: String = p.items[i]
 			var cat: String = Items.LIST[id]["cat"]
-			var cc: Color = {"attack": Color(0.6, 0.25, 0.2), "magic": Color(0.4, 0.25, 0.6), "defense": Color(0.25, 0.45, 0.3), "boots": Color(0.45, 0.4, 0.25)}[cat]
-			_box(ir.grow(1.0), cc)
+			var cc: Color = CAT_COLORS[cat]
+			_box(ir.grow(1.0), cc, Color(1, 0.8, 0.35) if Items.tier(id) >= 3 else Color(0.35, 0.32, 0.25))
 			Icons.draw_icon(overlay, "item:" + id, ir.grow(-2.0))
+			if Items.LIST[id].has("stack"):
+				_text(Vector2(ir.position.x, ir.end.y - 3), str(p.jungle_stacks) if p.jungle_stacks < Items.MAX_STACKS else "MAX", 11, Color(0.6, 1, 0.6), HORIZONTAL_ALIGNMENT_RIGHT, ir.size.x - 3)
 			if ir.has_point(mp):
 				hover_item = i
 		else:
@@ -862,7 +857,7 @@ func _draw_bottom() -> void:
 		var id2: String = p.items[hover_item]
 		_tooltip(_item_rect(hover_item).position, Items.LIST[id2]["name"], Items.stat_lines(id2))
 
-const CAT_COLORS := {"attack": Color(0.6, 0.25, 0.2), "magic": Color(0.4, 0.25, 0.6), "defense": Color(0.25, 0.45, 0.3), "boots": Color(0.45, 0.4, 0.25)}
+const CAT_COLORS := {"attack": Color(0.6, 0.25, 0.2), "magic": Color(0.4, 0.25, 0.6), "defense": Color(0.25, 0.45, 0.3), "boots": Color(0.45, 0.4, 0.25), "jungle": Color(0.25, 0.42, 0.18)}
 
 ## Big "Next item" card: shows what to buy next, how close you are, and glows when you can afford it.
 func _draw_next_item() -> void:
@@ -882,13 +877,16 @@ func _draw_next_item() -> void:
 	_box(r, Color(0.16, 0.13, 0.05, 0.95) if ok else Color(0.07, 0.08, 0.11, 0.9), border)
 	if ok:
 		overlay.draw_rect(r.grow(3.0 + 3.0 * pulse), Color(1, 0.85, 0.25, 0.25 + 0.4 * pulse), false, 3.0)
-	_text(Vector2(r.position.x + 8, r.position.y + 16), "NEXT ITEM", 12, Color(1, 0.88, 0.5))
+	_text(Vector2(r.position.x + 8, r.position.y + 16), "COMPLETE ITEM" if p.components_used(id).size() > 0 else "QUICK BUY", 12, Color(1, 0.88, 0.5))
+	var goal := _build_goal(id)
+	if goal != "" and goal != id:
+		_text(Vector2(r.position.x + 60, r.position.y + 76), "for " + str(Items.LIST[goal]["name"]), 10, Color(0.7, 0.75, 0.85), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 64)
 	var ic := Rect2(r.position.x + 8, r.position.y + 24, 46, 46)
 	_box(ic.grow(1.0), CAT_COLORS[it["cat"]])
 	Icons.draw_icon(overlay, "item:" + id, ic.grow(-2.0))
 	_text(Vector2(r.position.x + 60, r.position.y + 40), it["name"], 14, Color(1, 1, 1), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 64)
 	_text(Vector2(r.position.x + 60, r.position.y + 60), "%dg" % price, 14, Color(1, 0.85, 0.25))
-	_bar(Rect2(r.position.x + 8, r.position.y + 80, r.size.x - 16, 10), p.gold / maxf(1.0, price), Color(1, 0.8, 0.2) if ok else Color(0.7, 0.55, 0.2))
+	_bar(Rect2(r.position.x + 8, r.position.y + 84, r.size.x - 16, 10), p.gold / maxf(1.0, price), Color(1, 0.8, 0.2) if ok else Color(0.7, 0.55, 0.2))
 	if ok:
 		_text(Vector2(r.position.x, r.position.y + 112), "CLICK or press 5 to BUY", 14, Color(1, 0.95, 0.5).lerp(Color(1, 1, 1), pulse), HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	else:
@@ -1017,96 +1015,351 @@ func shop_open() -> bool:
 func toggle_shop() -> void:
 	shop_panel.visible = not shop_panel.visible
 	if shop_panel.visible:
+		if shop_sel == "" or not Items.LIST.has(shop_sel):
+			shop_sel = next_item() if next_item() != "" else str(game.player.build()[0])
 		_rebuild_shop_items()
-		_refresh_shop()
 		shop_panel.reset_size()
-		shop_panel.position = Vector2((overlay.size.x - shop_panel.size.x) * 0.5, 90)
+		shop_panel.position = Vector2((overlay.size.x - shop_panel.size.x) * 0.5, 60)
+		if game.practice != null:
+			shop_panel.position.x = maxf(8.0, overlay.size.x - shop_panel.size.x - 270.0)   # keep clear of the Test Mode panel
+
+# ================================================================== v1.3: HoK-style shop
+var shop_sel: String = ""          # item shown in the detail pane
+var shop_sel_slot: int = -1        # inventory slot selected for selling (-1 = none)
+var shop_tabs: Dictionary = {}
+var shop_detail: VBoxContainer
+var shop_buy_btn: Button
 
 func _build_shop() -> void:
 	shop_panel = PanelContainer.new()
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.06, 0.07, 0.1, 0.96)
-	sb.border_color = Color(0.75, 0.65, 0.4)
+	sb.bg_color = Color(0.05, 0.06, 0.09, 0.97)
+	sb.border_color = Color(0.78, 0.66, 0.4)
 	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(6)
+	sb.set_corner_radius_all(10)
 	sb.set_content_margin_all(12)
 	shop_panel.add_theme_stylebox_override("panel", sb)
-	shop_panel.custom_minimum_size = Vector2(780, 520)
+	shop_panel.custom_minimum_size = Vector2(1180, 640)
 	shop_panel.visible = false
 	shop_panel.theme = UITheme.get_theme()
 	add_child(shop_panel)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
 	shop_panel.add_child(v)
+	# header
 	var top := HBoxContainer.new()
 	v.add_child(top)
 	var title := Label.new()
-	title.text = "Armory - Equipment Shop"
-	title.add_theme_font_size_override("font_size", 22)
+	title.text = "ARMORY"
+	title.add_theme_font_size_override("font_size", 26)
 	title.add_theme_color_override("font_color", Color(1, 0.88, 0.5))
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if Global.title_font != null:
+		title.add_theme_font_override("font", Global.title_font)
 	top.add_child(title)
+	var hint := Label.new()
+	hint.text = "   Buy the parts as you go: they merge into the finished item and their cost is subtracted."
+	hint.add_theme_font_size_override("font_size", 14)
+	hint.add_theme_color_override("font_color", Color(0.75, 0.8, 0.9))
+	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(hint)
 	shop_gold = Label.new()
-	shop_gold.add_theme_font_size_override("font_size", 18)
+	shop_gold.add_theme_font_size_override("font_size", 22)
 	shop_gold.add_theme_color_override("font_color", Color(1, 0.85, 0.25))
 	top.add_child(shop_gold)
 	var close := Button.new()
 	close.text = "  Close (P)  "
+	close.focus_mode = Control.FOCUS_NONE
 	close.pressed.connect(toggle_shop)
 	top.add_child(close)
-	var cats := HBoxContainer.new()
-	v.add_child(cats)
+	# body: tabs | items | detail
+	var body := HBoxContainer.new()
+	body.add_theme_constant_override("separation", 12)
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(body)
+	var tabs := VBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 6)
+	body.add_child(tabs)
+	shop_tabs.clear()
 	for c in ["recommended"] + Items.CATS:
 		var b := Button.new()
 		b.text = "Recommended" if c == "recommended" else Items.CAT_NAMES[c]
-		b.toggle_mode = false
+		b.custom_minimum_size = Vector2(150, 50)
+		b.toggle_mode = true
+		b.focus_mode = Control.FOCUS_NONE
+		b.add_theme_font_size_override("font_size", 17)
 		var cc: String = c
-		var on_cat := func():
+		b.pressed.connect(func():
 			shop_cat = cc
-			_rebuild_shop_items()
-		b.pressed.connect(on_cat)
-		cats.add_child(b)
+			_rebuild_shop_items())
+		tabs.add_child(b)
+		shop_tabs[c] = b
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(750, 300)
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	v.add_child(scroll)
-	shop_grid = GridContainer.new()
-	shop_grid.columns = 3
-	shop_grid.add_theme_constant_override("h_separation", 8)
-	shop_grid.add_theme_constant_override("v_separation", 8)
+	scroll.custom_minimum_size = Vector2(620, 420)
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	body.add_child(scroll)
+	shop_grid = GridContainer.new()   # one column of tier rows
+	shop_grid.columns = 1
+	shop_grid.add_theme_constant_override("v_separation", 10)
+	shop_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(shop_grid)
+	var dp := PanelContainer.new()
+	var dsb := StyleBoxFlat.new()
+	dsb.bg_color = Color(0.09, 0.1, 0.14, 0.95)
+	dsb.border_color = Color(0.45, 0.4, 0.3)
+	dsb.set_border_width_all(1)
+	dsb.set_corner_radius_all(8)
+	dsb.set_content_margin_all(10)
+	dp.add_theme_stylebox_override("panel", dsb)
+	dp.custom_minimum_size = Vector2(360, 0)
+	body.add_child(dp)
+	shop_detail = VBoxContainer.new()
+	shop_detail.add_theme_constant_override("separation", 6)
+	dp.add_child(shop_detail)
+	# footer: message + inventory
 	shop_msg = Label.new()
-	shop_msg.add_theme_color_override("font_color", Color(1, 0.6, 0.5))
+	shop_msg.add_theme_color_override("font_color", Color(1, 0.65, 0.5))
+	shop_msg.add_theme_font_size_override("font_size", 15)
 	v.add_child(shop_msg)
+	var inv_row := HBoxContainer.new()
+	inv_row.add_theme_constant_override("separation", 8)
+	v.add_child(inv_row)
 	var inv_label := Label.new()
-	inv_label.text = "Your items (click to sell for 70%):"
-	v.add_child(inv_label)
+	inv_label.text = "Your bag (6):  click an item to sell it for 60%"
+	inv_label.add_theme_font_size_override("font_size", 14)
+	inv_label.custom_minimum_size = Vector2(200, 0)
+	inv_label.autowrap_mode = TextServer.AUTOWRAP_WORD
+	inv_row.add_child(inv_label)
 	shop_inv = HBoxContainer.new()
-	v.add_child(shop_inv)
+	shop_inv.add_theme_constant_override("separation", 8)
+	inv_row.add_child(shop_inv)
+
+## One item tile: icon, name and price; gold border when affordable, green tick when owned.
+func _item_tile(id: String, w := 112.0) -> Button:
+	var p: Hero = game.player
+	var it: Dictionary = Items.LIST[id]
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(w, 98)
+	b.focus_mode = Control.FOCUS_NONE
+	b.clip_text = true
+	b.set_meta("id", id)
+	b.tooltip_text = "%s\n%s" % [it["name"], Items.stat_lines(id)]
+	var iv := IconView.new()
+	iv.key = "item:" + id
+	iv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	iv.position = Vector2((w - 50.0) * 0.5, 6)
+	iv.size = Vector2(50, 50)
+	b.add_child(iv)
+	var nl := Label.new()
+	nl.text = it["name"]
+	nl.add_theme_font_size_override("font_size", 11)
+	nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	nl.clip_text = true
+	nl.position = Vector2(2, 57)
+	nl.size = Vector2(w - 4, 16)
+	nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(nl)
+	var pl := Label.new()
+	pl.name = "Price"
+	pl.add_theme_font_size_override("font_size", 13)
+	pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pl.position = Vector2(2, 75)
+	pl.size = Vector2(w - 4, 18)
+	pl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(pl)
+	_style_tile(b, id)
+	var iid := id
+	b.pressed.connect(func():
+		shop_sel = iid
+		shop_sel_slot = -1
+		_refresh_detail())
+	b.gui_input.connect(func(e):
+		# double-click or right-click buys at once
+		if e is InputEventMouseButton and e.pressed and (e.double_click or e.button_index == MOUSE_BUTTON_RIGHT):
+			_try_buy(iid))
+	return b
+
+func _style_tile(b: Button, id: String) -> void:
+	var p: Hero = game.player
+	var owned: bool = id in p.items
+	var ok: bool = p.can_buy(id) == ""
+	var pl: Label = b.get_node("Price")
+	pl.text = "OWNED" if owned and Items.tier(id) >= 2 else "%dg" % p.price_of(id)
+	pl.add_theme_color_override("font_color", Color(0.5, 1, 0.55) if owned else (Color(1, 0.85, 0.3) if ok else Color(0.65, 0.62, 0.55)))
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.1, 0.11, 0.15) if shop_sel != id else Color(0.2, 0.17, 0.08)
+	st.border_color = Color(0.45, 1.0, 0.55) if owned else (Color(1, 0.82, 0.3) if ok else Color(0.3, 0.3, 0.33))
+	if shop_sel == id:
+		st.border_color = Color(1, 0.95, 0.7)
+	st.set_border_width_all(2)
+	st.set_corner_radius_all(6)
+	for s in ["normal", "hover", "pressed"]:
+		b.add_theme_stylebox_override(s, st)
+
+func _tier_row(title: String, ids: Array) -> void:
+	if ids.is_empty():
+		return
+	var l := Label.new()
+	l.text = title
+	l.add_theme_font_size_override("font_size", 15)
+	l.add_theme_color_override("font_color", Color(1, 0.85, 0.5))
+	shop_grid.add_child(l)
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", 8)
+	flow.add_theme_constant_override("v_separation", 8)
+	flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	shop_grid.add_child(flow)
+	for id in ids:
+		flow.add_child(_item_tile(id))
 
 func _rebuild_shop_items() -> void:
 	for c in shop_grid.get_children():
+		shop_grid.remove_child(c)
+		c.queue_free()
+	for k in shop_tabs:
+		shop_tabs[k].button_pressed = (k == shop_cat)
+	var p: Hero = game.player
+	shop_grid.set_meta("next", next_item())
+	if shop_cat == "recommended":
+		var nb := next_item()
+		if nb != "":
+			_tier_row("Buy next  (5 = quick buy)", [nb])
+		_tier_row("%s's build  (finished items, in order)" % p.display_name, p.build())
+		var parts: Array = []
+		for f in p.build():
+			for c in Items.LIST[f].get("from", []):
+				if not c in parts:
+					parts.append(c)
+		_tier_row("Parts of this build", parts)
+	else:
+		for t in [1, 2, 3]:
+			var ids: Array = []
+			for id in Items.by_cat(shop_cat):
+				if Items.tier(id) == t:
+					ids.append(id)
+			_tier_row("%s items" % Items.TIER_NAMES[t], ids)
+		if shop_cat == "jungle" and not "smite" in p.spells:
+			_tier_row("Jungle items need Smite: only Stalkers can buy them.", [])
+	_refresh_shop()
+	_refresh_detail()
+
+## Detail pane: stats, unique passive, recipe tree and what it builds into, Buy / Sell.
+func _refresh_detail() -> void:
+	if shop_detail == null:
+		return
+	for c in shop_detail.get_children():
+		shop_detail.remove_child(c)
 		c.queue_free()
 	var p: Hero = game.player
-	var ids: Array = []
-	if shop_cat == "recommended":
-		ids = Items.BUILDS[p.role]
-	else:
-		for id in Items.LIST:
-			if Items.LIST[id]["cat"] == shop_cat:
-				ids.append(id)
-	for id in ids:
-		var it: Dictionary = Items.LIST[id]
-		var b := Button.new()
-		b.custom_minimum_size = Vector2(240, 62)
-		b.text = "%s\n%dg" % [it["name"], p.price_of(id)]
-		b.tooltip_text = "%s (%dg)\n%s" % [it["name"], it["cost"], Items.stat_lines(id)]
-		b.set_meta("id", id)
-		_icon_button(b, "item:" + id, 50.0)
-		var iid: String = id
-		b.pressed.connect(func(): _try_buy(iid))
-		shop_grid.add_child(b)
-	_refresh_shop()
+	if shop_sel == "" or not Items.LIST.has(shop_sel):
+		var e := Label.new()
+		e.text = "Click an item to see it.\nDouble-click or right-click buys it."
+		shop_detail.add_child(e)
+		return
+	var id := shop_sel
+	var it: Dictionary = Items.LIST[id]
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
+	shop_detail.add_child(head)
+	var iv := IconView.new()
+	iv.key = "item:" + id
+	iv.custom_minimum_size = Vector2(64, 64)
+	head.add_child(iv)
+	var hv := VBoxContainer.new()
+	head.add_child(hv)
+	var nl := Label.new()
+	nl.text = it["name"]
+	nl.add_theme_font_size_override("font_size", 20)
+	nl.add_theme_color_override("font_color", Color(1, 0.92, 0.7))
+	hv.add_child(nl)
+	var sub := Label.new()
+	sub.text = "%s  -  %s" % [Items.TIER_NAMES[Items.tier(id)], Items.CAT_NAMES[it["cat"]]]
+	sub.add_theme_font_size_override("font_size", 13)
+	sub.add_theme_color_override("font_color", Color(0.7, 0.75, 0.85))
+	hv.add_child(sub)
+	var price := p.price_of(id)
+	var pr := Label.new()
+	pr.text = "%dg" % price if price == int(it["cost"]) else "%dg   (full price %dg, your parts count)" % [price, it["cost"]]
+	pr.add_theme_font_size_override("font_size", 15)
+	pr.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	hv.add_child(pr)
+	var body := RichTextLabel.new()
+	body.bbcode_enabled = true
+	body.fit_content = true
+	body.scroll_active = false
+	body.custom_minimum_size = Vector2(330, 0)
+	body.add_theme_font_size_override("normal_font_size", 14)
+	var txt := ""
+	for k in it["stats"]:
+		txt += "[color=#cfe3ff]%s[/color]\n" % Items.stat_text(k, it["stats"][k])
+	if it.has("passive"):
+		txt += "\n[color=#ffcf6a][b]Unique Passive - %s:[/b][/color] %s\n" % [it["passive"]["name"], it["passive"]["desc"]]
+		if it["passive"]["id"] == "hunt" and id in p.items:
+			txt += "[color=#8fff8f]Stacks: %d / %d%s[/color]\n" % [p.jungle_stacks, Items.MAX_STACKS, "  EVOLVED" if p.jungle_stacks >= Items.MAX_STACKS else ""]
+	if it.has("note"):
+		txt += "[i]%s[/i]\n" % it["note"]
+	body.text = txt
+	shop_detail.add_child(body)
+	# recipe tree
+	if it.has("from"):
+		shop_detail.add_child(_small_label("Recipe (parts you own are green):", Color(1, 0.85, 0.5)))
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		shop_detail.add_child(row)
+		var used := p.components_used(id)
+		for c in it["from"]:
+			var t := _item_tile(c, 100.0)
+			if c in used:
+				used.erase(c)
+				var st := StyleBoxFlat.new()
+				st.bg_color = Color(0.08, 0.2, 0.1)
+				st.border_color = Color(0.45, 1.0, 0.55)
+				st.set_border_width_all(2)
+				st.set_corner_radius_all(6)
+				for s in ["normal", "hover", "pressed"]:
+					t.add_theme_stylebox_override(s, st)
+				(t.get_node("Price") as Label).text = "OWNED"
+			row.add_child(t)
+	var into := Items.builds_into(id)
+	if not into.is_empty():
+		shop_detail.add_child(_small_label("Builds into:", Color(1, 0.85, 0.5)))
+		var row2 := HFlowContainer.new()
+		row2.add_theme_constant_override("h_separation", 6)
+		shop_detail.add_child(row2)
+		for k in into:
+			row2.add_child(_item_tile(k, 100.0))
+	# actions
+	var sp := Control.new()
+	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	shop_detail.add_child(sp)
+	if shop_sel_slot >= 0 and shop_sel_slot < p.items.size() and p.items[shop_sel_slot] == id:
+		var sell := Button.new()
+		sell.text = "Sell for %dg" % int(int(it["cost"]) * Items.SELL_RATE)
+		sell.custom_minimum_size = Vector2(0, 46)
+		sell.focus_mode = Control.FOCUS_NONE
+		var slot := shop_sel_slot
+		sell.pressed.connect(func():
+			if game.player.sell(slot):
+				shop_msg.text = "Sold %s." % it["name"]
+			shop_sel_slot = -1
+			_rebuild_shop_items())
+		shop_detail.add_child(sell)
+	shop_buy_btn = Button.new()
+	var why := p.can_buy(id)
+	shop_buy_btn.text = "BUY  %dg" % price if why == "" else why
+	shop_buy_btn.disabled = why != ""
+	shop_buy_btn.custom_minimum_size = Vector2(0, 52)
+	shop_buy_btn.focus_mode = Control.FOCUS_NONE
+	shop_buy_btn.add_theme_font_size_override("font_size", 19)
+	shop_buy_btn.pressed.connect(func(): _try_buy(id))
+	shop_detail.add_child(shop_buy_btn)
+
+func _small_label(t: String, c: Color) -> Label:
+	var l := Label.new()
+	l.text = t
+	l.add_theme_font_size_override("font_size", 13)
+	l.add_theme_color_override("font_color", c)
+	return l
 
 ## A small Control that paints one vector icon.
 class IconView extends Control:
@@ -1140,49 +1393,54 @@ func _try_buy(id: String) -> void:
 	if reason != "":
 		shop_msg.text = reason
 		return
+	var parts := p.components_used(id)
 	p.buy(id)
-	shop_msg.text = "Bought %s!" % Items.LIST[id]["name"]
+	if parts.is_empty():
+		shop_msg.text = "Bought %s!" % Items.LIST[id]["name"]
+	else:
+		shop_msg.text = "%s completed! (used %d part%s)" % [Items.LIST[id]["name"], parts.size(), "" if parts.size() == 1 else "s"]
 	_rebuild_shop_items()
 
 func _refresh_shop() -> void:
 	var p: Hero = game.player
+	if shop_cat == "recommended" and str(shop_grid.get_meta("next", "")) != next_item():
+		_rebuild_shop_items()
+		return
 	shop_gold.text = "Gold: %d   " % int(p.gold)
-	if not p.in_shop_range():
-		shop_msg.text = "You can only buy in your base (at the fountain) or while dead."
-	elif shop_msg.text.begins_with("You can only buy"):
-		shop_msg.text = ""
-	for b in shop_grid.get_children():
-		if not b.has_meta("id"):
-			continue
-		var id: String = b.get_meta("id")
-		var owned: bool = id in p.items
-		b.text = "%s\n%s" % [Items.LIST[id]["name"], "OWNED" if owned else "%dg" % p.price_of(id)]
-		b.modulate = Color(1, 1, 1) if p.can_buy(id) == "" else Color(0.6, 0.6, 0.6)
+	for b in shop_grid.find_children("*", "Button", true, false):
+		if b.has_meta("id"):
+			_style_tile(b, b.get_meta("id"))
+	if shop_buy_btn != null and is_instance_valid(shop_buy_btn) and shop_sel != "":
+		var why := p.can_buy(shop_sel)
+		shop_buy_btn.disabled = why != ""
+		shop_buy_btn.text = "BUY  %dg" % p.price_of(shop_sel) if why == "" else why
 	# inventory
-	if shop_inv.get_child_count() != p.items.size():
+	if shop_inv.get_child_count() != Items.MAX_SLOTS or str(shop_inv.get_meta("sig", "")) != str(p.items):
+		shop_inv.set_meta("sig", str(p.items))
 		for c in shop_inv.get_children():
 			shop_inv.remove_child(c)
 			c.queue_free()
-		for i in p.items.size():
-			var id2: String = p.items[i]
-			var b2 := Button.new()
-			b2.text = "%s\n+%dg" % [Items.LIST[id2]["name"], int(Items.LIST[id2]["cost"] * 0.7)]
-			b2.custom_minimum_size = Vector2(120, 48)
-			b2.add_theme_font_size_override("font_size", 11)
-			b2.custom_minimum_size = Vector2(150, 48)
-			_icon_button(b2, "item:" + id2, 38.0)
-			var idx := i
-			var on_sell := func():
-				if game.player.sell(idx):
-					shop_msg.text = "Sold."
-				else:
-					shop_msg.text = "Could not sell that item."
-				for c in shop_inv.get_children():
-					shop_inv.remove_child(c)
-					c.queue_free()
-				_rebuild_shop_items()
-			b2.pressed.connect(on_sell)
-			shop_inv.add_child(b2)
+		for i in Items.MAX_SLOTS:
+			if i < p.items.size():
+				var id2: String = p.items[i]
+				var b2 := Button.new()
+				b2.custom_minimum_size = Vector2(150, 56)
+				b2.focus_mode = Control.FOCUS_NONE
+				b2.add_theme_font_size_override("font_size", 12)
+				b2.text = "%s\nsell %dg" % [Items.LIST[id2]["name"], int(int(Items.LIST[id2]["cost"]) * Items.SELL_RATE)]
+				b2.tooltip_text = "%s\n%s" % [Items.LIST[id2]["name"], Items.stat_lines(id2)]
+				_icon_button(b2, "item:" + id2, 42.0)
+				var idx := i
+				var sid := id2
+				b2.pressed.connect(func():
+					shop_sel = sid
+					shop_sel_slot = idx
+					_refresh_detail())
+				shop_inv.add_child(b2)
+			else:
+				var e := Panel.new()
+				e.custom_minimum_size = Vector2(150, 56)
+				shop_inv.add_child(e)
 
 # ================================================================== pause / end
 func _panel_style() -> StyleBoxFlat:
@@ -1298,3 +1556,18 @@ func show_end(win: bool) -> void:
 	v.add_child(b)
 	end_panel.reset_size()
 	end_panel.position = (overlay.size - end_panel.size) * 0.5 + Vector2(0, 60)
+
+## The finished build item that `id` is a step toward.
+func _build_goal(id: String) -> String:
+	for f in game.player.build():
+		if f in game.player.items:
+			continue
+		if f == id or _in_recipe(f, id):
+			return f
+	return ""
+
+func _in_recipe(f: String, id: String) -> bool:
+	for c in Items.LIST[f].get("from", []):
+		if c == id or _in_recipe(c, id):
+			return true
+	return false

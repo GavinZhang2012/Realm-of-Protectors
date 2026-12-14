@@ -28,6 +28,7 @@ var move_speed: float = 6.0
 var crit: float = 0.0
 var lifesteal: float = 0.0
 var magic_pen: float = 0.0
+var armor_pen: float = 0.0     # v1.3: physical armor penetration (items)
 var hp_regen: float = 0.0
 var mana_regen: float = 0.0
 var thorns: float = 0.0
@@ -351,7 +352,11 @@ func take_damage(amount: float, dtype: String, source, show_number := true) -> f
 		return 0.0
 	var dmg := amount
 	if dtype == "phys":
-		dmg *= 100.0 / (100.0 + maxf(0.0, get_armor()))
+		# v1.3: armor penetration (Doombringer) and Rend shred (Warlord's Axe)
+		var apen := 0.0
+		if source != null and is_instance_valid(source):
+			apen = source.armor_pen
+		dmg *= 100.0 / (100.0 + maxf(0.0, get_armor() * (1.0 - apen) * (1.0 - armor_shred())))
 	elif dtype == "magic":
 		var pen := 0.0
 		if source != null and is_instance_valid(source):
@@ -494,7 +499,7 @@ func deliver_attack(t) -> void:
 	var dmg := get_ad()
 	var is_crit := randf() < crit
 	if is_crit:
-		dmg *= 1.75
+		dmg *= crit_mult()
 	dmg += attack_bonus(t)
 	dmg *= dmg_mult * game.team_mult(team)
 	var dealt: float = t.take_damage(dmg, "phys", self)
@@ -509,9 +514,27 @@ func deliver_attack(t) -> void:
 	if t.thorns > 0.0 and not dead and is_instance_valid(t):
 		take_damage(dealt * t.thorns, "magic", t, false)
 	_on_attack_landed(t, dealt, is_crit)
+	if is_instance_valid(t) and not t.dead:
+		t._on_attacked_by(self)
 
 func _on_attack_landed(t, dealt: float, is_crit: bool) -> void:
 	pass
+
+## v1.3: called on the target of a basic attack (item passives like Frostbite).
+func _on_attacked_by(attacker) -> void:
+	pass
+
+func crit_mult() -> float:
+	return 1.75
+
+## Armor stripped by Rend stacks (0..0.3).
+func armor_shred() -> float:
+	if not has_meta("shred"):
+		return 0.0
+	var s: Array = get_meta("shred")
+	if game == null or game.time > float(s[1]):
+		return 0.0
+	return 0.06 * int(s[0])
 
 # ------------------------------------------------------------------ movement
 func face(dir: Vector3) -> void:

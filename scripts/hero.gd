@@ -62,6 +62,16 @@ var empower_dmg: float = 0.0
 var empower_t: float = 0.0
 var cdr: float = 0.0
 var monster_bonus: float = 0.0
+# v1.3 HoK-style items
+var item_passives: Dictionary = {}   # unique passive ids of carried items
+var jungle_stacks: int = 0             # jungle item evolution stacks (0..Items.MAX_STACKS)
+var charged_t: float = -100.0          # Charged Edge: empowered attack ready until this time
+var charged_cd: float = -100.0
+var venom_count: int = 0
+var guard_cd: float = 0.0              # Guardian / Soul Ward cooldown
+var soul_cd: float = 0.0
+var rebirth_cd: float = 0.0
+var reviving: bool = false
 var gold_mult: float = 1.0
 var attack_move: bool = false
 var attack_move_dest: Vector3
@@ -116,10 +126,16 @@ func init_hero(g, t: int, protector_id: String, assigned_lane: String, skin_id :
 	mana = max_mana
 
 # ------------------------------------------------------------------ stats
+## Sum of a stat over carried items, plus jungle-item stacks and evolution (v1.3).
 func item_stat(k: String) -> float:
 	var s := 0.0
 	for id in items:
-		s += float(Items.LIST[id]["stats"].get(k, 0.0))
+		var it: Dictionary = Items.LIST[id]
+		s += float(it["stats"].get(k, 0.0))
+		if it.has("stack"):
+			s += float(it["stack"].get(k, 0.0)) * jungle_stacks
+			if jungle_stacks >= Items.MAX_STACKS:
+				s += float(it["evolved"].get(k, 0.0))
 	return s
 
 func recalc(first := false) -> void:
@@ -132,6 +148,12 @@ func recalc(first := false) -> void:
 	max_mana = bs["mana"] + bs["mana_l"] * lv + item_stat("mana")
 	ad = bs["ad"] + bs["ad_l"] * lv + float(mods.get("ad", 0.0)) + item_stat("ad")
 	ap = float(mods.get("ap", 0.0)) + item_stat("ap")
+	item_passives.clear()
+	for id in items:
+		if Items.LIST[id].has("passive"):
+			item_passives[Items.LIST[id]["passive"]["id"]] = true
+	if item_passives.has("overflow"):
+		ap *= 1.25
 	armor = bs["armor"] + bs["armor_l"] * lv + float(mods.get("armor", 0.0)) + item_stat("armor")
 	mr = bs["mr"] + bs["mr_l"] * lv + item_stat("mr")
 	base_as = bs["as"]
@@ -141,6 +163,7 @@ func recalc(first := false) -> void:
 	crit = minf(1.0, item_stat("crit"))
 	lifesteal = item_stat("lifesteal")
 	magic_pen = minf(0.6, item_stat("mpen"))
+	armor_pen = minf(0.6, item_stat("apen"))
 	thorns = item_stat("thorns")
 	on_hit_magic = item_stat("onhit")
 	monster_bonus = item_stat("monster")
@@ -230,56 +253,105 @@ func auto_level() -> void:
 		if not done:
 			break
 
-# ------------------------------------------------------------------ items
+# ------------------------------------------------------------------ items (v1.3: HoK-style recipes)
 ## v0.2: equipment can be bought anywhere on the map (like Honor of Kings).
 func in_shop_range() -> bool:
 	return true
 
+func _inv_counts() -> Dictionary:
+	var c := {}
+	for id in items:
+		c[id] = int(c.get(id, 0)) + 1
+	return c
+
+## Which carried items buying `id` would use up (recursively through its recipe), and their value.
+## `avail` is a count of carried items and is consumed as components are matched.
+func _recipe_plan(id: String, avail: Dictionary, out: Array) -> int:
+	var disc := 0
+	for c in Items.LIST[id].get("from", []):
+		if int(avail.get(c, 0)) > 0:
+			avail[c] = int(avail[c]) - 1
+			out.append(c)
+			disc += int(Items.LIST[c]["cost"])
+		else:
+			disc += _recipe_plan(c, avail, out)
+	return disc
+
+## Price after subtracting the components you already carry.
 func price_of(id: String) -> int:
-	var it: Dictionary = Items.LIST[id]
-	var cost: int = it["cost"]
-	if it.has("from") and it["from"] in items:
-		cost -= int(Items.LIST[it["from"]]["cost"])
-	return cost
+	var used: Array = []
+	return int(Items.LIST[id]["cost"]) - _recipe_plan(id, _inv_counts(), used)
+
+func components_used(id: String) -> Array:
+	var used: Array = []
+	_recipe_plan(id, _inv_counts(), used)
+	return used
+
+func _owns_cat(cat: String, ignore: Array = []) -> bool:
+	var skip := ignore.duplicate()
+	for o in items:
+		if o in skip:
+			skip.erase(o)
+			continue
+		if Items.LIST[o]["cat"] == cat:
+			return true
+	return false
 
 func can_buy(id: String) -> String:
 	var it: Dictionary = Items.LIST[id]
 	if not in_shop_range():
 		return "Go back to your base to shop."
-	if id in items:
+	if Items.tier(id) >= 3 and id in items:
 		return "You already own this."
+	if it["cat"] in ["boots", "jungle"] and id in items:
+		return "You already own this."
+	var used := components_used(id)
+	if it["cat"] == "boots" and _owns_cat("boots", used):
+		return "You can only carry one pair of boots."
+	if it["cat"] == "jungle":
+		if not "smite" in spells:
+			return "Jungle items need Smite (Stalkers only)."
+		if _owns_cat("jungle", used):
+			return "You can only carry one jungle item."
 	if gold < price_of(id):
 		return "Not enough gold."
-	var upgrading: bool = it.has("from") and it["from"] in items
-	if it["cat"] == "boots" and not upgrading:
-		for o in items:
-			if Items.LIST[o]["cat"] == "boots":
-				return "You can only carry one pair of boots."
-	if items.size() >= 6 and not upgrading:
+	if items.size() - used.size() + 1 > Items.MAX_SLOTS:
 		return "Inventory full. Sell something first."
 	return ""
 
 func buy(id: String) -> bool:
 	if can_buy(id) != "":
 		return false
-	var it: Dictionary = Items.LIST[id]
-	gold -= price_of(id)
-	if it.has("from") and it["from"] in items:
-		items[items.find(it["from"])] = id
+	var cost := price_of(id)
+	var used := components_used(id)
+	gold -= cost
+	var slot := -1
+	for c in used:
+		var i := items.find(c)
+		if slot == -1 or i < slot:
+			slot = i
+		items.remove_at(i)
+	if slot >= 0 and slot <= items.size():
+		items.insert(slot, id)
 	else:
 		items.append(id)
 	recalc()
 	if is_player:
 		Global.sound("coin", null, 0.0, 0.03)
-		game.fx.sparks(flat_pos() + Vector3(0, 2.0, 0), Color(1, 0.85, 0.3), 14, 4.0, 0.6, 0.2)
+		var tc := Color(1, 0.85, 0.3) if Items.tier(id) < 3 else Color(1, 0.65, 0.25)
+		game.fx.sparks(flat_pos() + Vector3(0, 2.0, 0), tc, 14 if Items.tier(id) < 3 else 30, 4.0, 0.6, 0.2)
+		if Items.tier(id) >= 3:
+			game.fx.ring(flat_pos(), 2.2, tc, 0.5)
 	return true
 
 func sell(index: int) -> bool:
 	if not in_shop_range() or index < 0 or index >= items.size():
 		return false
 	var id: String = items[index]
-	gold += int(Items.LIST[id]["cost"] * 0.7)
+	gold += int(Items.LIST[id]["cost"] * Items.SELL_RATE)
 	items.remove_at(index)
+	if Items.LIST[id]["cat"] == "jungle":
+		jungle_stacks = 0
 	recalc()
 	if is_player:
 		Global.sound("coin", null, -4.0, 0.03)
@@ -292,6 +364,50 @@ func items_value() -> int:
 	for id in items:
 		v += int(Items.LIST[id]["cost"])
 	return v
+
+## This Protector's recommended 6-item build.
+func build() -> Array:
+	return Items.build_for(pid, role)
+
+## HoK quick buy: the next thing to buy for the build - the whole item if you can afford it,
+## otherwise its next missing component. Basic boots are picked up right after the first purchase.
+func next_buy(b: Array = []) -> String:
+	if b.is_empty():
+		b = build()
+	for fid in b:
+		if fid in items:
+			continue
+		if Items.LIST[fid]["cat"] == "boots" and _owns_cat("boots"):
+			if not (Items.LIST[fid].get("from", []) as Array).is_empty() and "swift_boots" in items:
+				return fid
+			continue
+		if Items.LIST[fid]["cat"] == "jungle" and not "smite" in spells:
+			continue
+		# basic boots early (once you have anything else)
+		if not _owns_cat("boots") and not items.is_empty() and Items.LIST[fid]["cat"] != "boots":
+			for bid in b:
+				if Items.LIST[bid]["cat"] == "boots":
+					return "swift_boots"
+		if price_of(fid) <= gold or items.size() >= Items.MAX_SLOTS:
+			return fid
+		var step := _next_component(fid, _inv_counts())
+		return step if step != "" else fid
+	return ""
+
+func _next_component(id: String, avail: Dictionary) -> String:
+	for c in Items.LIST[id].get("from", []):
+		if int(avail.get(c, 0)) > 0:
+			avail[c] = int(avail[c]) - 1
+			continue
+		if price_of(c) <= gold or (Items.LIST[c].get("from", []) as Array).is_empty():
+			return c
+		var deeper := _next_component(c, avail)
+		return deeper if deeper != "" else c
+	return ""
+
+## Unique passives of the items carried (each counts once).
+func has_item_passive(pid_: String) -> bool:
+	return item_passives.has(pid_)
 
 # ------------------------------------------------------------------ combat hooks
 func attack_bonus(t) -> float:
@@ -312,6 +428,12 @@ func attack_bonus(t) -> float:
 				extra += 35.0 + 8.0 * level + 0.6 * get_ad()
 				game.fx.impact(t.flat_pos() + Vector3(0, 1.3, 0), Color(1, 0.6, 0.2), 1.4)
 				Global.sound("gun", t.flat_pos(), 0.0, 0.05)
+	if item_passives.has("charged") and game.time < charged_t:
+		# Charged Edge (Stormbreaker Blade)
+		charged_t = -100.0
+		charged_cd = game.time + 2.0
+		extra += get_ad() * 0.6
+		game.fx.impact(t.flat_pos() + Vector3(0, 1.2, 0), Color(0.6, 0.85, 1.0), 1.3)
 	if empower_t > 0.0 and empower_dmg > 0.0:
 		extra += empower_dmg
 		empower_dmg = 0.0
@@ -338,6 +460,7 @@ func take_damage(amount: float, dtype: String, source, show_number := true) -> f
 		game.fx.bubble(self, Color(0.85, 0.78, 0.6), 4.0)
 		game.fx.ring(flat_pos(), 2.0, Color(0.85, 0.78, 0.6), 0.5)
 		Global.sound("shield", flat_pos(), 0.0, 0.0)
+	_item_on_hurt()
 	return got
 
 func _take_damage_inner(amount: float, dtype: String, source, show_number: bool) -> float:
@@ -440,6 +563,7 @@ func passive_stacks() -> int:
 
 ## Called by Abilities.hit when one of our abilities hits `u`.
 func on_ability_hit(u) -> void:
+	_item_on_ability_hit(u)
 	if pid == "morwen" and not u.dead and not u.structure:
 		u.set_meta("hex_t", game.time + 4.0)
 
@@ -453,6 +577,7 @@ func _on_attack_landed(t, dealt: float, is_crit: bool) -> void:
 	attacks_landed += 1
 	if t == null or not is_instance_valid(t):
 		return
+	_item_on_hit(t)
 	match pid:
 		"morwen":
 			if not t.dead and t.has_meta("hex_t") and game.time < float(t.get_meta("hex_t")):
@@ -517,6 +642,7 @@ func get_ms() -> float:
 	return m
 
 func _passive_tick(delta: float) -> void:
+	_item_tick(delta)
 	if role == "stalker":
 		jungle_t -= delta
 		if jungle_t <= 0.0:
@@ -542,6 +668,8 @@ func _passive_tick(delta: float) -> void:
 
 func die(killer) -> void:
 	if dead:
+		return
+	if _try_rebirth():
 		return
 	dead = true
 	target = null
@@ -706,6 +834,7 @@ func cmd_cast(slot: int, aim: Vector3, tgt = null) -> bool:
 	reveal_t = game.time
 	mana -= cost
 	ability_cd[slot] = ability_cooldown(slot, ability_ranks[slot])
+	on_cast(slot)
 	return true
 
 ## Cooldown after cooldown reduction. v0.3: basic skills 20% shorter, ultimates 45% shorter.
@@ -1198,3 +1327,142 @@ func hit_flash() -> void:
 		if is_instance_valid(m):
 			m.material_overlay = _flash_mat
 	rig_flash_t = 0.08
+
+# ------------------------------------------------------------------ item passives (v1.3)
+## Jungle item evolution: +1 stack per monster (+2 for big ones), evolves at Items.MAX_STACKS.
+func on_monster_kill(big: bool) -> void:
+	if not _has_stacking_jungle():
+		return
+	if jungle_stacks >= Items.MAX_STACKS:
+		return
+	jungle_stacks = mini(Items.MAX_STACKS, jungle_stacks + (2 if big else 1))
+	recalc()
+	if jungle_stacks >= Items.MAX_STACKS:
+		game.fx.pillar(flat_pos(), 1.2, Color(0.5, 1.0, 0.45), 7.0, 0.6)
+		game.fx.ring(flat_pos(), 2.6, Color(0.5, 1.0, 0.45), 0.6)
+		if is_player:
+			game.hud.announce("Your jungle item EVOLVED!", Color(0.5, 1.0, 0.5), 2.0)
+			Global.sound("levelup", null, 0.0, 0.0)
+
+func _has_stacking_jungle() -> bool:
+	for id in items:
+		if Items.LIST[id].has("stack"):
+			return true
+	return false
+
+## Called after an ability is cast (cmd_cast).
+func on_cast(slot: int) -> void:
+	if item_passives.has("charged") and game.time >= charged_cd:
+		charged_t = game.time + 4.0
+	if slot == 3 and item_passives.has("moonrise"):
+		for s in 3:
+			ability_cd[s] *= 0.8
+		game.fx.ring(flat_pos(), 1.6, Color(0.8, 0.8, 1.0), 0.4)
+
+func crit_mult() -> float:
+	return 2.25 if item_passives.has("sunfire") else 1.75
+
+func get_lifesteal() -> float:
+	var ls := super.get_lifesteal()
+	if item_passives.has("bloodthirst") and hp < max_hp * 0.4:
+		ls *= 2.0
+	return ls
+
+func _on_attacked_by(attacker) -> void:
+	if item_passives.has("frostbite") and attacker != null and is_instance_valid(attacker) and not attacker.structure:
+		attacker.add_buff("Frostbite", {"as": -0.25}, 2.0)
+
+## Item effects on our basic attack hits (called from _on_attack_landed).
+func _item_on_hit(t) -> void:
+	if t == null or not is_instance_valid(t):
+		return
+	if item_passives.has("rend") and t.kind == "hero" and not t.dead:
+		var st: Array = t.get_meta("shred") if t.has_meta("shred") else [0, 0.0]
+		var stacks: int = int(st[0]) if game.time <= float(st[1]) else 0
+		t.set_meta("shred", [mini(5, stacks + 1), game.time + 3.0])
+	if item_passives.has("venom"):
+		venom_count += 1
+		if venom_count >= 3:
+			venom_count = 0
+			var from: Vector3 = t.flat_pos() + Vector3(0, 1.2, 0)
+			var hit := 0
+			var dmg := 70.0 + 0.3 * get_ad()
+			for u in game.enemies_in_radius(t.flat_pos(), 7.0, team):
+				if hit >= 3:
+					break
+				if u.structure:
+					continue
+				var to: Vector3 = u.flat_pos() + Vector3(0, 1.2, 0)
+				game.fx.beam(from, to, Color(0.55, 1.0, 0.5))
+				u.take_damage(dmg * dmg_mult, "magic", self, false)
+				from = to
+				hit += 1
+			Global.sound("zap", t.flat_pos(), -4.0)
+
+## Item effects when one of our abilities hits `u` (called from on_ability_hit).
+func _item_on_ability_hit(u) -> void:
+	if u.dead or u.structure:
+		return
+	if item_passives.has("chill"):
+		u.apply_slow(0.25, 1.0)
+	if item_passives.has("witchfire") and u.kind == "hero" and game.time >= float(u.get_meta("burn_until", -1.0)):
+		u.set_meta("burn_until", game.time + 3.0)
+		var me := self
+		var tgt = u
+		for k in 3:
+			game.schedule(1.0 * (k + 1), func():
+				if is_instance_valid(tgt) and not tgt.dead and is_instance_valid(me):
+					tgt.take_damage(tgt.max_hp * 0.012 + me.get_ap() * 0.1, "magic", me, false)
+					game.fx.impact(tgt.flat_pos() + Vector3(0, 1.4, 0), Color(1.0, 0.5, 0.2), 0.8))
+
+## Low-health item shields (Guardian, Soul Ward), called after taking damage.
+func _item_on_hurt() -> void:
+	if dead or reviving:
+		return
+	if item_passives.has("guardian") and guard_cd <= 0.0 and hp < max_hp * 0.3:
+		guard_cd = 40.0
+		add_shield(250.0 + max_hp * 0.1, 4.0)
+		game.fx.bubble(self, Color(1.0, 0.85, 0.45), 4.0)
+		Global.sound("shield", flat_pos(), 0.0, 0.0)
+	if item_passives.has("soul") and soul_cd <= 0.0 and hp < max_hp * 0.3:
+		soul_cd = 45.0
+		add_shield(120.0 + get_ap() * 0.4, 3.0)
+		game.fx.bubble(self, Color(0.45, 1.0, 0.9), 3.0)
+		Global.sound("shield", flat_pos(), 0.0, 0.0)
+
+func _item_tick(delta: float) -> void:
+	guard_cd = maxf(0.0, guard_cd - delta)
+	soul_cd = maxf(0.0, soul_cd - delta)
+	rebirth_cd = maxf(0.0, rebirth_cd - delta)
+	if item_passives.has("stoneheart") and not dead and hp < max_hp * 0.5:
+		heal(max_hp * 0.01 * delta)
+
+## Rebirth (Phoenix Plume): instead of dying, fall for 2 s and rise with 40% health.
+func _try_rebirth() -> bool:
+	if not item_passives.has("rebirth") or rebirth_cd > 0.0 or reviving:
+		return false
+	rebirth_cd = 150.0
+	reviving = true
+	hp = 1.0
+	invulnerable = true
+	untargetable = true
+	target = null
+	clear_path()
+	stun_t = maxf(stun_t, 2.0)
+	game.fx.pillar(flat_pos(), 1.4, Color(1.0, 0.55, 0.2), 8.0, 2.0)
+	game.fx.rune(flat_pos(), 2.6, Color(1.0, 0.55, 0.2), 2.0)
+	game.fx.aura(self, Color(1.0, 0.6, 0.25), 2.0)
+	Global.sound("recall", flat_pos(), 0.0, 0.0)
+	if is_player:
+		game.hud.announce("Rebirth! Rising from the ashes...", Color(1.0, 0.65, 0.3), 2.0)
+	var me := self
+	game.schedule(2.0, func():
+		if not is_instance_valid(me) or me.dead:
+			return
+		me.reviving = false
+		me.invulnerable = false
+		me.untargetable = false
+		me.hp = me.max_hp * 0.4
+		me.game.fx.blast(me.flat_pos(), 4.0, Color(1.0, 0.55, 0.2))
+		me.game.fx.flare(me.flat_pos() + Vector3(0, 1.5, 0), Color(1.0, 0.6, 0.25), 8.0, 0.4))
+	return true
