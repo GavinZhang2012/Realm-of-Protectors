@@ -252,5 +252,16 @@ func _process(delta: float) -> void:
 			_check(_foe.visible, "stepping into the same brush reveals them")
 			_foe.controller = _foe_ctrl
 		38:
+			if p.dead:
+				p.respawn()
+			p.level = maxi(p.level, 6)
+			p.skill_points += 1
+			p.last_hurt_t = -100.0
+			p.reveal_t = -100.0
+			_want = str(p.ability_ranks[2])
+			_key(KEY_3)
+		39:
+			_check(p.ability_ranks[2] == int(_want) + 1, "pressing 3 alone (out of combat) levels ability 3")
+		40:
 			print("[uitest] done, %d failure(s)" % fails.size())
 			get_tree().quit()

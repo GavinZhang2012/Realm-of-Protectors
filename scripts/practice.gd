@@ -1,0 +1,289 @@
+extends Node
+## Test Mode (v0.7): your Protector alone in mid lane against enemy dummies that cannot move -
+## one Protector of each role plus a minion wave. A panel on the right sets your level, turns
+## off cooldowns, lets the dummies hit back, swaps them, and shows a damage meter.
+## Towers sleep, no minion waves spawn and nobody else plays.
+
+var game
+var fight_back: bool = false     # dummies attack whatever is in their range
+var no_cd: bool = false          # no cooldowns + infinite mana for you
+var auto_heal: bool = true       # dummies heal to full 4 s after they were last hit
+var dummy_set: int = 0           # which Protector of each role the dummies use
+var phase_min: float = -1.0      # pins the role curves to this minute (-1 = real game time)
+var phase_btn: Button
+var dummies: Array = []
+var minions: Array = []
+var minion_respawn_t: float = -1.0
+
+const CENTER := Vector3(-24, 0, 24)          # blue mid lane, between the outer and inner tower
+var dir_fwd: Vector3 = Vector3(1, 0, -1).normalized()   # toward the red base
+var dir_side: Vector3 = Vector3(1, 0, 1).normalized()
+
+# damage meter
+var dmg_log: Array = []        # [time, amount] of your damage
+var total: float = 0.0
+var burst: float = 0.0
+var last_player_hit: float = -100.0
+var last_amount: float = 0.0
+var last_hit_on: Dictionary = {}
+
+var layer: CanvasLayer
+var panel: PanelContainer
+var level_label: Label
+var meter: Label
+var meter_t: float = 0.0
+
+func _ready() -> void:
+	_setup.call_deferred()
+
+func _setup() -> void:
+	var p: Hero = game.player
+	p.teleport(game.nav.nearest_free(CENTER - dir_fwd * 11.0))
+	p.face(dir_fwd)
+	game.camera_rig.snap_to(p.flat_pos())
+	p.gold += 20000.0
+	set_level(6)
+	_spawn_dummies()
+	_spawn_minions()
+	game.hud.show_help = false
+	_build_panel()
+
+# ------------------------------------------------------------------ dummies
+func _spawn_dummies() -> void:
+	var offs := [-9.0, -3.0, 3.0, 9.0]
+	var i := 0
+	for role in Global.ROLES:
+		var ids: Array = Protectors.for_role(role)
+		var pid: String = ids[dummy_set % ids.size()]
+		var h := Hero.new()
+		h.init_hero(game, 1, pid, "mid")
+		h.dummy = true
+		h.home = game.nav.nearest_free(CENTER + dir_side * float(offs[i]) + dir_fwd * 1.5)
+		h.position = h.home
+		h.face(-dir_fwd)
+		game.add_unit(h)
+		game.heroes.append(h)
+		dummies.append(h)
+		i += 1
+	_sync_levels(true)
+
+func _remove_dummies() -> void:
+	for h in dummies:
+		if is_instance_valid(h):
+			game.units.erase(h)
+			game.heroes.erase(h)
+			h.queue_free()
+	dummies.clear()
+	var p: Hero = game.player
+	if p.target != null and not is_instance_valid(p.target):
+		p.target = null
+
+func _spawn_minions() -> void:
+	var types := ["melee", "melee", "melee", "caster", "caster", "cannon"]
+	for k in types.size():
+		var m := Minion.new()
+		m.init_minion(game, 1, types[k], "mid", 0.0)
+		m.frozen = true
+		var row: int = k / 3
+		var col: int = k % 3
+		m.position = game.nav.nearest_free(CENTER + dir_fwd * (8.0 + row * 2.2) + dir_side * ((col - 1) * 2.2))
+		m.face(-dir_fwd)
+		game.add_unit(m)
+		minions.append(m)
+
+## Dummies use your level (so the numbers are realistic).
+func _sync_levels(force := false) -> void:
+	var lv: int = game.player.level
+	for h in dummies:
+		if not is_instance_valid(h):
+			continue
+		if h.level != lv or force:
+			h.level = lv
+			h.xp = 0.0
+			h.ability_ranks = [0, 0, 0, 0]
+			h.skill_points = lv
+			h.auto_level()
+			h.recalc(true)
+			h.hp = h.max_hp
+			h.mana = h.max_mana
+
+func set_level(n: int) -> void:
+	var p: Hero = game.player
+	p.level = clampi(n, 1, Hero.MAX_LEVEL)
+	p.xp = 0.0
+	p.ability_ranks = [0, 0, 0, 0]
+	p.skill_points = p.level
+	p.auto_level()
+	p.recalc(true)
+	p.hp = p.max_hp
+	p.mana = p.max_mana
+	if level_label:
+		level_label.text = "Level %d" % p.level
+	_sync_levels()
+
+# ------------------------------------------------------------------ per frame
+func _process(delta: float) -> void:
+	var p: Hero = game.player
+	if no_cd and not p.dead:
+		for i in 4:
+			p.ability_cd[i] = 0.0
+		for i in 2:
+			p.spell_cd[i] = 0.0
+		p.mana = p.max_mana
+	if auto_heal:
+		for u in dummies + minions:
+			if is_instance_valid(u) and not u.dead and u.hp < u.max_hp and game.time - float(last_hit_on.get(u, -100.0)) > 4.0:
+				u.hp = u.max_hp
+				u.shields.clear()
+				game.fx.ring(u.flat_pos(), 1.4, Color(0.4, 1.0, 0.5), 0.4)
+	# minion pack comes back 4 s after the last one dies
+	var alive := 0
+	for m in minions:
+		if is_instance_valid(m) and not m.dead:
+			alive += 1
+	if alive == 0:
+		if minion_respawn_t < 0.0:
+			minion_respawn_t = 4.0
+		minion_respawn_t -= delta
+		if minion_respawn_t <= 0.0:
+			minion_respawn_t = -1.0
+			minions.clear()
+			_spawn_minions()
+	meter_t -= delta
+	if meter_t <= 0.0:
+		meter_t = 0.2
+		_update_meter()
+
+func on_damage(target, source, amount: float) -> void:
+	last_hit_on[target] = game.time
+	if source == null or source != game.player or target.team == game.player.team:
+		return
+	dmg_log.append([game.time, amount])
+	total += amount
+	if game.time - last_player_hit > 3.0:
+		burst = 0.0
+	burst += amount
+	last_player_hit = game.time
+	last_amount = amount
+
+func _update_meter() -> void:
+	if meter == null:
+		return
+	while not dmg_log.is_empty() and game.time - float(dmg_log[0][0]) > 5.0:
+		dmg_log.pop_front()
+	var recent := 0.0
+	for e in dmg_log:
+		recent += float(e[1])
+	var p: Hero = game.player
+	meter.text = "DPS (last 5 s):  %d\nThis combo:  %d\nLast hit:  %d\nTotal:  %d\n\nAD %d   AP %d   Atk spd %.2f\nArmor %d   MR %d   CDR %d%%" % [
+		int(recent / 5.0), int(burst), int(last_amount), int(total),
+		int(p.get_ad()), int(p.get_ap()), p.get_as(), int(p.get_armor()), int(p.get_mr()), int(p.get_cdr() * 100.0)]
+
+# ------------------------------------------------------------------ panel
+func _build_panel() -> void:
+	layer = CanvasLayer.new()
+	layer.layer = 5
+	add_child(layer)
+	panel = PanelContainer.new()
+	panel.theme = UITheme.get_theme()
+	panel.add_theme_stylebox_override("panel", UITheme.panel_style(14))
+	panel.position = Vector2(game.hud.overlay.size.x - 262.0, 228.0)
+	panel.custom_minimum_size = Vector2(250, 0)
+	layer.add_child(panel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 3)
+	panel.add_child(v)
+	var title := Label.new()
+	title.text = "TEST MODE"
+	title.add_theme_font_size_override("font_size", 20)
+	title.add_theme_color_override("font_color", Color(1, 0.85, 0.45))
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(title)
+	# level row
+	var lr := HBoxContainer.new()
+	lr.add_theme_constant_override("separation", 4)
+	v.add_child(lr)
+	lr.add_child(_small_btn("-", func(): set_level(game.player.level - 1)))
+	level_label = Label.new()
+	level_label.text = "Level %d" % game.player.level
+	level_label.custom_minimum_size = Vector2(90, 0)
+	level_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lr.add_child(level_label)
+	lr.add_child(_small_btn("+", func(): set_level(game.player.level + 1)))
+	lr.add_child(_small_btn("15", func(): set_level(Hero.MAX_LEVEL)))
+	phase_btn = _btn("Phase: live (game clock)", _cycle_phase)
+	v.add_child(phase_btn)
+	v.add_child(_check("No cooldowns, infinite mana", no_cd, func(on): no_cd = on))
+	v.add_child(_check("Dummies hit back", fight_back, func(on): fight_back = on))
+	v.add_child(_check("Dummies heal after 4 s", auto_heal, func(on): auto_heal = on))
+	v.add_child(_btn("Refill health & mana", func():
+		var p: Hero = game.player
+		if p.dead:
+			p.respawn()
+			p.teleport(game.nav.nearest_free(CENTER - dir_fwd * 11.0))
+			game.camera_rig.snap_to(p.flat_pos())
+		p.hp = p.max_hp
+		p.mana = p.max_mana))
+	v.add_child(_btn("Reset my cooldowns", func():
+		for i in 4:
+			game.player.ability_cd[i] = 0.0
+		for i in 2:
+			game.player.spell_cd[i] = 0.0))
+	v.add_child(_btn("+10000 gold (P = shop)", func(): game.player.gold += 10000.0))
+	v.add_child(_btn("Swap dummy Protectors", func():
+		dummy_set += 1
+		_remove_dummies()
+		_spawn_dummies()))
+	v.add_child(_btn("Reset dummies & meter", func():
+		_remove_dummies()
+		_spawn_dummies()
+		for m in minions:
+			if is_instance_valid(m) and not m.dead:
+				m.hp = m.max_hp
+		dmg_log.clear()
+		total = 0.0
+		burst = 0.0
+		last_amount = 0.0))
+	meter = Label.new()
+	meter.add_theme_font_size_override("font_size", 14)
+	meter.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	v.add_child(meter)
+	_update_meter()
+
+## Cycles the role-curve phase: live -> early (2:00) -> mid (5:00) -> late (9:00).
+func _cycle_phase() -> void:
+	var opts := [-1.0, 2.0, 5.0, 9.0]
+	var names := ["Phase: live (game clock)", "Phase: Early game (2:00)", "Phase: Mid game (5:00)", "Phase: Late game (9:00)"]
+	var i: int = (opts.find(phase_min) + 1) % opts.size()
+	phase_min = opts[i]
+	phase_btn.text = names[i]
+	for h in game.heroes:
+		h.curve_t = 0.0
+
+func _btn(text: String, fn: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(240, 28)
+	b.add_theme_font_size_override("font_size", 15)
+	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(func():
+		Global.sound("click", null, -6.0, 0.0)
+		fn.call())
+	return b
+
+func _small_btn(text: String, fn: Callable) -> Button:
+	var b := _btn(text, fn)
+	b.custom_minimum_size = Vector2(42, 28)
+	return b
+
+func _check(text: String, on: bool, fn: Callable) -> CheckBox:
+	var c := CheckBox.new()
+	c.text = text
+	c.button_pressed = on
+	c.focus_mode = Control.FOCUS_NONE
+	c.add_theme_font_size_override("font_size", 14)
+	c.toggled.connect(fn)
+	return c
+
+func is_over(mp: Vector2) -> bool:
+	return panel != null and panel.get_global_rect().has_point(mp)

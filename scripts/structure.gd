@@ -82,6 +82,9 @@ func update(delta: float) -> void:
 		crystal.scale = crystal.scale.lerp(Vector3.ONE * (0.85 if invulnerable else 1.0), minf(1.0, delta * 4.0))
 	if kind == "core":
 		return
+	if game.practice != null:
+		invulnerable = true
+		return
 	_update_range_ring(delta)
 	retarget_t -= delta
 	if target != null and (not is_instance_valid(target) or target.dead or edge_dist(target) > get_range()):

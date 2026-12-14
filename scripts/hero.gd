@@ -4,12 +4,35 @@ extends Unit
 
 const MAX_LEVEL := 15
 const SPELLS := {
-	"flash": {"name": "Flash", "cd": 100.0, "desc": "Teleport a short distance toward the cursor."},
-	"heal": {"name": "Heal", "cd": 80.0, "desc": "Restore health and gain a burst of speed."},
+	"flash": {"name": "Flash", "cd": 60.0, "desc": "Teleport a short distance toward the cursor."},
+	"heal": {"name": "Heal", "cd": 40.0, "desc": "Restore health and gain a burst of speed."},
 	"smite": {"name": "Smite", "cd": 40.0, "desc": "Deal true damage to a monster or minion near the cursor."},
-	"teleport": {"name": "Teleport", "cd": 150.0, "desc": "Vanguards only. Channel for 3.5 seconds, then teleport to the allied tower, minion or Protector nearest the cursor (works on the minimap too). Crowd control interrupts it."},
+	"teleport": {"name": "Teleport", "cd": 75.0, "desc": "Vanguards only. Channel for 3.5 seconds, then teleport to the allied tower, minion or Protector nearest the cursor (works on the minimap too). Crowd control interrupts it."},
 }
 const TELEPORT_CHANNEL := 3.5
+
+## v0.9 role power curves. Each role peaks at a different time of the match:
+##   early 0-3 min: Arcanist and Vanguard strong, Stalker and Ranger weak
+##   mid   3-7 min: Stalker strongest (ganks, towers), Vanguard gets very tanky, Ranger ramps up fast
+##   late  7+  min: Ranger huge damage (and tower damage) but fragile, Vanguard a huge wall with low
+##                  damage, Arcanist best wave clear, Stalker weak in fights but a fast split-pusher.
+## Values are multipliers at these minutes, linearly blended in between.
+const CURVE_MIN := [0.0, 3.0, 5.0, 7.0, 8.5, 10.0]
+const ROLE_CURVE := {
+	"vanguard": {"dmg": [1.15, 1.15, 0.95, 0.85, 0.75, 0.7], "hp": [1.1, 1.15, 1.35, 1.5, 1.7, 1.8],
+		"def": [0.85, 0.85, 0.8, 0.75, 0.7, 0.7], "tower": [1.0, 1.0, 1.0, 1.0, 0.9, 0.9],
+		"wave": [1.0, 1.0, 1.0, 1.0, 1.0, 1.0], "ms": [0.3, 0.3, 0.3, 0.4, 0.5, 0.5]},
+	"arcanist": {"dmg": [1.25, 1.2, 1.05, 1.0, 1.05, 1.05], "hp": [1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
+		"def": [1.0, 1.0, 1.0, 1.0, 1.0, 1.0], "tower": [1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
+		"wave": [1.2, 1.2, 1.3, 1.4, 1.6, 1.6], "ms": [0.6, 0.6, 0.3, 0.0, 0.0, 0.0]},
+	"stalker": {"dmg": [0.72, 0.78, 1.15, 1.15, 0.85, 0.8], "hp": [0.85, 0.9, 1.05, 1.05, 0.95, 0.95],
+		"def": [1.0, 1.0, 0.95, 0.95, 1.0, 1.0], "tower": [0.8, 0.9, 1.3, 1.4, 1.6, 1.6],
+		"wave": [1.0, 1.0, 1.2, 1.3, 1.6, 1.6], "ms": [0.0, 0.0, 0.4, 0.5, 1.2, 1.2]},
+	"ranger": {"dmg": [0.75, 0.78, 0.9, 1.15, 1.4, 1.5], "hp": [0.9, 0.9, 0.95, 0.95, 0.9, 0.9],
+		"def": [1.05, 1.05, 1.05, 1.05, 1.1, 1.1], "tower": [1.0, 1.0, 1.2, 1.5, 1.9, 2.0],
+		"wave": [1.0, 1.0, 1.1, 1.2, 1.3, 1.4], "ms": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]},
+}
+const PHASE_NAMES := ["Early game", "Mid game", "Late game"]
 
 var pid: String = ""
 var pdata: Dictionary
@@ -47,6 +70,14 @@ var streak: int = 0              # kills since last death (raises this Protector
 var total_gold: float = 0.0      # all gold earned (for comeback maths)
 var damage_log: Dictionary = {}   # enemy hero -> last time they hit us
 var base_stats: Dictionary
+# --- passive state (v0.7). What each counter means depends on the Protector (see passive_*).
+var p_count: int = 0          # attack counter / charges / stacks
+var p_t: float = 0.0          # passive cooldown or stack timer
+var p_amp_t: float = -100.0   # Solis: abilities cast until this time deal +30%
+var curve_t: float = 0.0          # refresh role-curve stats every few seconds
+var last_hurt_t: float = -100.0   # last time we took damage (out-of-combat regen, v0.8)
+var dummy: bool = false       # Test Mode target: never moves, respawns where it stands
+var home: Vector3
 var fountain: Vector3
 
 func init_hero(g, t: int, protector_id: String, assigned_lane: String) -> void:
@@ -88,7 +119,7 @@ func recalc(first := false) -> void:
 	var mods: Dictionary = pdata["mods"]
 	var old_max := max_hp
 	var old_mana := max_mana
-	max_hp = bs["hp"] + bs["hp_l"] * lv + float(mods.get("hp", 0.0)) + item_stat("hp")
+	max_hp = (bs["hp"] + bs["hp_l"] * lv + float(mods.get("hp", 0.0)) + item_stat("hp")) * role_curve("hp")
 	max_mana = bs["mana"] + bs["mana_l"] * lv + item_stat("mana")
 	ad = bs["ad"] + bs["ad_l"] * lv + float(mods.get("ad", 0.0)) + item_stat("ad")
 	ap = float(mods.get("ap", 0.0)) + item_stat("ap")
@@ -97,7 +128,7 @@ func recalc(first := false) -> void:
 	base_as = bs["as"]
 	as_bonus = bs["as_l"] * lv + item_stat("as")
 	attack_range = bs["range"]
-	move_speed = bs["ms"] + item_stat("ms")
+	move_speed = bs["ms"] + item_stat("ms") + role_curve("ms")
 	crit = minf(1.0, item_stat("crit"))
 	lifesteal = item_stat("lifesteal")
 	magic_pen = minf(0.6, item_stat("mpen"))
@@ -256,6 +287,22 @@ func items_value() -> int:
 # ------------------------------------------------------------------ combat hooks
 func attack_bonus(t) -> float:
 	var extra := 0.0
+	match pid:
+		"kaida":
+			p_count += 1
+			if p_count >= 3:
+				p_count = 0
+				var bonus_k: float = 30.0 + 5.0 * level + 0.25 * get_ad()
+				extra += bonus_k
+				heal(bonus_k * 0.4)
+				game.fx.slash(t.flat_pos(), Color(1.0, 0.7, 0.5))
+		"grit":
+			p_count += 1
+			if p_count >= 5:
+				p_count = 0
+				extra += 20.0 + 6.0 * level + 0.5 * get_ad()
+				game.fx.impact(t.flat_pos() + Vector3(0, 1.3, 0), Color(1, 0.6, 0.2), 1.4)
+				Global.sound("gun", t.flat_pos(), 0.0, 0.05)
 	if empower_t > 0.0 and empower_dmg > 0.0:
 		extra += empower_dmg
 		empower_dmg = 0.0
@@ -272,6 +319,21 @@ func attack_bonus(t) -> float:
 	return extra
 
 func take_damage(amount: float, dtype: String, source, show_number := true) -> float:
+	if pid == "thorne" and source != null and is_instance_valid(source) and source.kind == "monster":
+		amount *= 0.9
+	var got := _take_damage_inner(amount, dtype, source, show_number)
+	# Brakka: Bedrock
+	if pid == "brakka" and not dead and p_t <= 0.0 and hp < max_hp * 0.35:
+		p_t = 30.0
+		add_shield(max_hp * 0.15, 4.0)
+		game.fx.bubble(self, Color(0.85, 0.78, 0.6), 4.0)
+		game.fx.ring(flat_pos(), 2.0, Color(0.85, 0.78, 0.6), 0.5)
+		Global.sound("shield", flat_pos(), 0.0, 0.0)
+	return got
+
+func _take_damage_inner(amount: float, dtype: String, source, show_number: bool) -> float:
+	if amount > 0.0 and not invulnerable:
+		last_hurt_t = game.time
 	if recall_t > 0.0 and amount > 0.0 and not invulnerable:
 		recall_t = 0.0
 		if is_player:
@@ -282,6 +344,164 @@ func take_damage(amount: float, dtype: String, source, show_number := true) -> f
 
 func _on_cc() -> void:
 	cancel_recall()
+
+# ------------------------------------------------------------------ passives (v0.7)
+func passive() -> Dictionary:
+	return pdata.get("passive", {})
+
+## Extra damage multiplier this Protector deals to `t` (all sources: attacks and abilities).
+## Match time in minutes used for the role curves (Test Mode can pin a phase).
+func phase_minutes() -> float:
+	if game == null:
+		return 0.0
+	if game.practice != null and game.practice.phase_min >= 0.0:
+		return game.practice.phase_min
+	return game.time / 60.0
+
+static func phase_of(minutes: float) -> int:
+	return 0 if minutes < 3.0 else (1 if minutes < 7.0 else 2)
+
+## Role curve value for `stat` right now.
+func role_curve(stat: String) -> float:
+	var vals: Array = ROLE_CURVE[role][stat]
+	var m := phase_minutes()
+	if m <= CURVE_MIN[0]:
+		return vals[0]
+	for i in range(1, CURVE_MIN.size()):
+		if m <= CURVE_MIN[i]:
+			var k: float = (m - CURVE_MIN[i - 1]) / (CURVE_MIN[i] - CURVE_MIN[i - 1])
+			return lerpf(vals[i - 1], vals[i], k)
+	return vals[vals.size() - 1]
+
+func _near_allied_tower(r := 16.0) -> bool:
+	for st in game.structures:
+		if st.team == team and not st.dead and st.kind == "tower" and st.flat_pos().distance_to(flat_pos()) < r:
+			return true
+	return false
+
+## Extra multiplier on all damage this Protector deals to `t` (role curve, role bonuses, passives).
+func passive_mult(t) -> float:
+	var m := 1.0
+	if pid == "vex" and t.kind == "hero" and t.hp_ratio() < 0.5:
+		m *= 1.15
+	var mins := phase_minutes()
+	match t.kind:
+		"hero":
+			m *= role_curve("dmg")
+			# Arcanist "Ganker" (0-5 min): +20% on a Protector an ally hit in the last 3 s
+			if role == "arcanist" and mins < 5.0:
+				for a in t.damage_log:
+					if a != self and is_instance_valid(a) and a.team == team and game.time - float(t.damage_log[a]) < 3.0:
+						m *= 1.2
+						break
+			# Arcanist "Warden" (3-7 min): +15% near your own towers
+			if role == "arcanist" and mins >= 3.0 and mins < 7.0 and _near_allied_tower():
+				m *= 1.15
+			# Stalker "Ambusher" (7+ min): +30% on a Protector with no allies within 10 m
+			if role == "stalker" and mins >= 7.0 and game.heroes_near(t.flat_pos(), 10.0, t.team).size() <= 1:
+				m *= 1.3
+		"tower", "core":
+			m *= role_curve("tower")
+		"minion", "monster":
+			m *= role_curve("wave")
+	return m
+
+## Multiplier on damage this Protector takes (role curve "def", Arcanist Warden).
+func defense_mult() -> float:
+	var m := role_curve("def")
+	if role == "arcanist":
+		var mins := phase_minutes()
+		if mins >= 3.0 and mins < 7.0 and _near_allied_tower():
+			m *= 0.85
+	return m
+
+## Ability damage multiplier (Solis: Astral Charge).
+func ability_amp() -> float:
+	return 1.3 if game.time < p_amp_t else 1.0
+
+## Number shown on the passive icon (stacks / charges / attack count), -1 = none.
+func passive_stacks() -> int:
+	match pid:
+		"kaida": return p_count
+		"grit": return p_count
+		"solis": return p_count
+		"lyra": return p_count
+		"brakka": return int(ceil(p_t)) if p_t > 0.0 else -1
+	return -1
+
+## Called by Abilities.hit when one of our abilities hits `u`.
+func on_ability_hit(u) -> void:
+	if pid == "morwen" and not u.dead and not u.structure:
+		u.set_meta("hex_t", game.time + 4.0)
+
+## Called when we get a kill or an assist on an enemy Protector.
+func on_takedown() -> void:
+	if pid == "vex":
+		ability_cd[0] = 0.0
+		game.fx.ring(flat_pos(), 1.5, Color(1.0, 0.35, 0.4), 0.4)
+
+func _on_attack_landed(t, dealt: float, is_crit: bool) -> void:
+	if t == null or not is_instance_valid(t):
+		return
+	match pid:
+		"morwen":
+			if not t.dead and t.has_meta("hex_t") and game.time < float(t.get_meta("hex_t")):
+				t.remove_meta("hex_t")
+				t.take_damage(30.0 + 8.0 * level + 0.35 * get_ap(), "magic", self)
+				game.fx.burst(t.flat_pos() + Vector3(0, 1.2, 0), Color(0.5, 1.0, 0.45), 1.3)
+		"lyra":
+			p_count = mini(4, p_count + 1)
+			p_t = 3.0
+			add_buff("Tailwind", {"ms": 0.5 * p_count, "as": 0.05 * p_count}, 3.0)
+
+## Test Mode dummy: stands still; only hits back (in range) when the panel says so.
+func _dummy_update(delta: float) -> void:
+	if dead:
+		respawn_t -= delta
+		if respawn_t <= 0.0:
+			respawn()
+		return
+	update_status(delta)
+	_passive_tick(delta)
+	_curve_tick(delta)
+	if dashing:
+		dash_tick(delta)
+		return
+	if not can_act():
+		return
+	if game.practice != null and game.practice.fight_back:
+		if target == null or not is_instance_valid(target) or target.dead or edge_dist(target) > get_range():
+			target = game.nearest_enemy(flat_pos(), team, get_range(), false)
+		attack_tick()
+	else:
+		target = null
+
+func _curve_tick(delta: float) -> void:
+	curve_t -= delta
+	if curve_t <= 0.0:
+		curve_t = 2.0
+		var ratio := hp_ratio()
+		recalc(true)
+		hp = max_hp * ratio
+
+func _passive_tick(delta: float) -> void:
+	match pid:
+		"brakka":
+			p_t = maxf(0.0, p_t - delta)
+		"lyra":
+			if p_t > 0.0:
+				p_t -= delta
+				if p_t <= 0.0:
+					p_count = 0
+		"thorne":
+			var home := brush != -1
+			if not home:
+				for c in game.camps:
+					if c["pos"].distance_to(flat_pos()) < 12.0:
+						home = true
+						break
+			if home and hp < max_hp:
+				heal(max_hp * 0.015 * delta)
 
 func die(killer) -> void:
 	if dead:
@@ -299,6 +519,8 @@ func die(killer) -> void:
 	_rebuild_bonus()
 	deaths += 1
 	respawn_t = 4.0 + level * 1.6 + minf(8.0, game.time / 60.0)
+	if dummy:
+		respawn_t = 3.0
 	visible = false
 	game.fx.sparks(flat_pos() + Vector3(0, 1.2, 0), pdata["color"].lightened(0.3), 26, 8.0, 0.8, 0.3)
 	game.fx.shockwave(flat_pos(), 3.0, Global.team_color(team), 0.5)
@@ -309,7 +531,10 @@ func respawn() -> void:
 	dead = false
 	hp = max_hp
 	mana = max_mana
-	teleport(fountain + Vector3(randf_range(-3, 3), 0, randf_range(-3, 3)))
+	if dummy:
+		teleport(home)
+	else:
+		teleport(fountain + Vector3(randf_range(-3, 3), 0, randf_range(-3, 3)))
 	visible = true
 	game.fx.level_up(flat_pos())
 	stun_t = 0.0
@@ -390,7 +615,7 @@ func ability_mana(slot: int) -> float:
 	return float(Abilities.val(abilities[slot], "mana", r, 0.0))
 
 func can_cast(slot: int) -> bool:
-	return not dead and can_act() and silence_t <= 0.0 and not dashing and ability_ranks[slot] > 0 and ability_cd[slot] <= 0.0 and mana >= ability_mana(slot)
+	return not dead and can_act() and silence_t <= 0.0 and taunt_t <= 0.0 and not dashing and ability_ranks[slot] > 0 and ability_cd[slot] <= 0.0 and mana >= ability_mana(slot)
 
 func cmd_cast(slot: int, aim: Vector3, tgt = null) -> bool:
 	if not can_cast(slot):
@@ -398,8 +623,19 @@ func cmd_cast(slot: int, aim: Vector3, tgt = null) -> bool:
 			Global.sound("error", null, -6.0, 0.0, 250)
 		return false
 	var cost := ability_mana(slot)
+	# Solis: Astral Charge - with 3 charges this cast is empowered
+	var old_amp := p_amp_t
+	if pid == "solis" and p_count >= 3:
+		p_amp_t = game.time + 3.2
 	if not Abilities.cast(self, slot, aim, tgt):
+		p_amp_t = old_amp
 		return false
+	if pid == "solis":
+		if p_amp_t > old_amp:
+			p_count = 0
+			game.fx.ring(flat_pos(), 1.8, Color(0.6, 0.85, 1.0), 0.5)
+		else:
+			p_count = mini(3, p_count + 1)
 	cancel_recall()
 	reveal_t = game.time
 	mana -= cost
@@ -522,12 +758,29 @@ func smite_damage() -> float:
 
 # ------------------------------------------------------------------ per-frame
 func update(delta: float) -> void:
+	if dummy:
+		_dummy_update(delta)
+		return
 	if dead:
+		# v0.7: while dead your abilities refresh, and summoner spells keep cooling down
+		for i in 4:
+			ability_cd[i] = 0.0
+		for i in 2:
+			if spell_cd[i] > 0.0:
+				spell_cd[i] -= delta
 		respawn_t -= delta
 		if respawn_t <= 0.0:
 			respawn()
 		return
 	update_status(delta)
+	_passive_tick(delta)
+	_curve_tick(delta)
+	# v0.8: out of combat (no damage taken for 5 s) you recover 1.2% health and 1.5% mana per second
+	if game.time - last_hurt_t > 5.0:
+		if hp < max_hp:
+			hp = minf(max_hp, hp + max_hp * 0.012 * delta)
+		if mana < max_mana:
+			mana = minf(max_mana, mana + max_mana * 0.015 * delta)
 	for i in 4:
 		if ability_cd[i] > 0.0:
 			ability_cd[i] -= delta
@@ -557,6 +810,9 @@ func update(delta: float) -> void:
 		return
 	if not can_act():
 		return
+	if taunt_t > 0.0 and taunter != null and is_instance_valid(taunter):
+		target = taunter
+		attack_move = false
 	if target != null:
 		if not is_instance_valid(target) or target.dead or target.untargetable or (target.kind == "hero" and not game.sees(team, target)):
 			target = null

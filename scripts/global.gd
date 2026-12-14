@@ -37,6 +37,8 @@ var shot_at_set := false
 var start_now := false     # --play: skip the menu
 var debug_lanes := false  # --lanes: print how far each lane has pushed (autotest)
 var uitest := false        # --uitest: scripted test of the player controls
+var practice := false      # Test Mode (v0.7): your Protector vs. dummies that cannot move  (--practice)
+var passivetest := false   # --passivetest: scripted check of every Protector passive (runs in Test Mode)
 var sfx: Sfx               # sound effects player (scripts/audio/sfx.gd); --mute silences it
 
 func _ready() -> void:
@@ -49,6 +51,13 @@ func _ready() -> void:
 		start_now = true
 	if "--uitest" in args:
 		uitest = true
+		start_now = true
+	if "--practice" in args:
+		practice = true
+		start_now = true
+	if "--passivetest" in args:
+		practice = true
+		passivetest = true
 		start_now = true
 	for a in args:
 		if a.begins_with("--shot="):

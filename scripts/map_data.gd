@@ -24,7 +24,10 @@ const TOWERS_B := [
 	{"lane": "mid", "tier": 2, "pos": Vector3(-34, 0, 38)},
 	{"lane": "bot", "tier": 1, "pos": Vector3(14, 0, 62)},
 	{"lane": "bot", "tier": 2, "pos": Vector3(-22, 0, 62)},
-	{"lane": "base", "tier": 3, "pos": Vector3(-49, 0, 53)},
+	# v0.8: every lane has its own base tower, so any lane can open the Core
+	{"lane": "top", "tier": 3, "pos": Vector3(-63.5, 0, 41)},
+	{"lane": "mid", "tier": 3, "pos": Vector3(-47, 0, 47)},
+	{"lane": "bot", "tier": 3, "pos": Vector3(-41, 0, 63.5)},
 ]
 
 ## Jungle walls of the blue half: [center_x, center_z, width_x, depth_z]. Mirrored for red.
@@ -49,10 +52,11 @@ const COLOSSUS_POS := Vector3(-34, 0, -34)
 ## The river runs along the diagonal x = z. Standing in the water hurts Protectors, so cross
 ## on a bridge: one in the middle (mid lane) and one between mid and each outer lane.
 ## The boss pits are dry islands and the far ends (where the outer lanes bend) are shallow.
-const RIVER_A := Vector3(-55, 0, -55)
-const RIVER_B := Vector3(55, 0, 55)
-const RIVER_HALF_WIDTH := 4.9           # hurting part of the water (from the centre line)
-const RIVER_SAFE_ENDS := 68.0           # |along| beyond this is shallow (outer lanes cross there)
+# v0.8: shorter and narrower (it now stops well before the outer lanes)
+const RIVER_A := Vector3(-46, 0, -46)
+const RIVER_B := Vector3(46, 0, 46)
+const RIVER_HALF_WIDTH := 3.6           # hurting part of the water (from the centre line)
+const RIVER_SAFE_ENDS := 62.0           # |along| beyond this is shallow (the rounded river ends)
 const BRIDGES := [0.0, -24.0, 24.0]     # positions along the river (0 = map centre)
 const BRIDGE_HALF := 4.6                # half the bridge's width along the river
 const PIT_RADIUS := 8.5

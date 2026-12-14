@@ -15,6 +15,10 @@ const IVORY := Color(0.96, 0.92, 0.8)
 
 ## ability name -> [glyph, glyph colour]
 const ABILITY := {
+	"Bedrock": ["mountain", Color(0.8, 0.75, 0.6)], "Third Strike": ["greatsword", Color(1.0, 0.7, 0.5)],
+	"Witch's Mark": ["eye", Color(0.6, 1.0, 0.5)], "Astral Charge": ["star", Color(0.6, 0.85, 1.0)],
+	"Predator": ["fang", Color(1.0, 0.35, 0.4)], "Oakheart": ["heart", Color(0.55, 0.85, 0.35)],
+	"Tailwind": ["wind", Color(0.7, 1.0, 0.95)], "Headshot": ["bullet", Color(1.0, 0.7, 0.3)],
 	"Shield Bash": ["tower_shield", STEEL], "Granite Skin": ["shield", Color(0.72, 0.7, 0.64)],
 	"Quake": ["quake", Color(0.75, 0.55, 0.35)], "Mountain Fall": ["mountain", Color(0.62, 0.6, 0.58)],
 	"Cleave": ["axe", STEEL], "Battle Cry": ["roar", Color(1.0, 0.75, 0.4)],

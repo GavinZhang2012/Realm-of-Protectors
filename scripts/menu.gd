@@ -296,8 +296,16 @@ func _setup_screen() -> void:
 	var back := _btn("Back", Vector2(180, 56), 20)
 	back.pressed.connect(_main_screen)
 	row.add_child(back)
+	var test := _btn("TEST MODE", Vector2(220, 56), 22)
+	test.tooltip_text = "Try your Protector's skills on dummies that cannot move. Change your level, turn off cooldowns, and see your damage."
+	test.pressed.connect(func():
+		Global.practice = true
+		_start())
+	row.add_child(test)
 	var start := _btn("START MATCH", Vector2(360, 56), 26)
-	start.pressed.connect(_start)
+	start.pressed.connect(func():
+		Global.practice = false
+		_start())
 	row.add_child(start)
 	var initial: String = Global.player_role if Global.player_role in Global.ROLES else "arcanist"
 	_pick_role(initial)
@@ -329,6 +337,9 @@ func _pick_protector(id: String) -> void:
 	var info: Dictionary = Global.ROLE_INFO[pd["role"]]
 	var txt := "[center][b][font_size=24]%s, %s[/font_size][/b]\n[i]%s[/i]\nRole: %s (%s). %s[/center]\n" % [pd["name"], pd["title"], pd["lore"], info["name"], info["lane_name"], info["desc"]]
 	var keys := ["1", "2", "3", "4 (ultimate)"]
+	var pas: Dictionary = pd.get("passive", {})
+	if not pas.is_empty():
+		txt += "[color=#9fe0ff][b]Passive - %s[/b][/color]: %s\n" % [pas["name"], pas["desc"]]
 	for i in 4:
 		var a: Dictionary = pd["abilities"][i]
 		txt += "[color=#ffd27f][b]%s - %s[/b][/color]: %s\n" % [keys[i], a["name"], a["desc"]]
@@ -336,6 +347,18 @@ func _pick_protector(id: String) -> void:
 	# ability icons with names
 	for c in ability_row.get_children():
 		c.queue_free()
+	if not pas.is_empty():
+		var pc := VBoxContainer.new()
+		pc.add_theme_constant_override("separation", 4)
+		var piv := IconView.new()
+		piv.key = "ab:" + str(pas["name"])
+		piv.bg = pd["accent"].darkened(0.45)
+		piv.custom_minimum_size = Vector2(64, 64)
+		piv.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		piv.tooltip_text = "Passive - %s: %s" % [pas["name"], pas["desc"]]
+		pc.add_child(piv)
+		pc.add_child(_label("Passive  %s" % pas["name"], 14, Color(0.62, 0.88, 1.0)))
+		ability_row.add_child(pc)
 	for i in 4:
 		var a2: Dictionary = pd["abilities"][i]
 		var col := VBoxContainer.new()

@@ -6,7 +6,7 @@ const PlayerInputScript := preload("res://scripts/player_input.gd")
 const BotAIScript := preload("res://scripts/bot_ai.gd")
 const ROLE_LANE := {"vanguard": "top", "arcanist": "mid", "stalker": "jungle", "ranger": "bot"}
 const FIRST_WAVE := 15.0
-const WAVE_EVERY := 33.0
+const WAVE_EVERY := 40.0
 
 var units: Array = []
 var heroes: Array = []
@@ -31,9 +31,16 @@ var spawn_queue: Array = []
 var game_over: bool = false
 var winner: int = -1
 var first_blood: bool = false
+var empowered: Dictionary = {}   # "team:lane" -> true once that team broke the lane's base tower
 var lane_cum: Dictionary = {}    # lane -> cumulative lengths along LANES (blue -> red)
 var report_t: float = 0.0
 var vision_t: float = 0.0
+var practice = null              # PracticeMode node in Test Mode (v0.7), else null
+var phase: int = 0                # 0 early, 1 mid, 2 late (v0.9)
+const PHASE_TIPS := [
+	"Early game: Arcanists and Vanguards are strongest. Mid lane, go gank!",
+	"Mid game: Stalkers hunt and take towers. Vanguards get very tanky. Arcanists guard towers.",
+	"Late game: Rangers deal huge damage. Group up for team fights. Stalkers split-push."]
 
 func _ready() -> void:
 	randomize()
@@ -61,9 +68,20 @@ func _ready() -> void:
 	player_input = PlayerInputScript.new()
 	player_input.game = self
 	add_child(player_input)
-	hud.announce("Welcome to the Realm. Minions spawn in %d seconds!" % int(FIRST_WAVE), Color(1, 0.95, 0.7), 3.0)
+	if Global.practice:
+		hud.announce("Test Mode: try your skills on the dummies. Use the panel on the right.", Color(1, 0.95, 0.7), 4.0)
+	else:
+		hud.announce("Welcome to the Realm. Minions spawn in %d seconds!" % int(FIRST_WAVE), Color(1, 0.95, 0.7), 3.0)
 	if Global.autotest:
 		print("[autotest] player = %s (%s)" % [player.display_name, player.role])
+	if Global.practice:
+		practice = load("res://scripts/practice.gd").new()
+		practice.game = self
+		add_child(practice)
+	if Global.passivetest:
+		var pt = load("res://scripts/passive_test.gd").new()
+		pt.game = self
+		add_child(pt)
 	if Global.uitest:
 		var tst = load("res://scripts/ui_test.gd").new()
 		tst.game = self
@@ -103,11 +121,12 @@ func _spawn_structures() -> void:
 			by_key["%s%d" % [td["lane"], td["tier"]]] = s
 		for lane in ["top", "mid", "bot"]:
 			by_key[lane + "2"].requires = [by_key[lane + "1"]]
-		by_key["base3"].requires_any = [by_key["top2"], by_key["mid2"], by_key["bot2"]]
+			by_key[lane + "3"].requires = [by_key[lane + "2"]]
 		var c := Structure.new()
 		c.init_structure(self, t, "core", "base", 4)
 		c.position = MapData.core_pos(t)
-		c.requires = [by_key["base3"]]
+		# the Core opens as soon as ANY lane's base tower falls
+		c.requires_any = [by_key["top3"], by_key["mid3"], by_key["bot3"]]
 		add_unit(c)
 		structures.append(c)
 		cores[t] = c
@@ -145,6 +164,8 @@ func _spawn_heroes() -> void:
 	for t in [0, 1]:
 		var i := 0
 		for role in Global.ROLES:
+			if Global.practice and not (t == 0 and role == Global.player_role):
+				continue   # Test Mode: only you; the practice node adds the dummies
 			var pid: String
 			var options: Array = Protectors.for_role(role)
 			if t == 0 and role == Global.player_role:
@@ -200,6 +221,11 @@ func _process(delta: float) -> void:
 	_separate()
 	_fountains(delta)
 	_river(delta)
+	if practice == null:
+		var ph: int = Hero.phase_of(time / 60.0)
+		if ph != phase:
+			phase = ph
+			announce_all(PHASE_TIPS[ph], Color(1.0, 0.9, 0.55))
 	if world and world.motes and camera_rig:
 		world.motes.global_position = Vector3(camera_rig.focus.x, 1.5, camera_rig.focus.z)
 	vision_t -= delta
@@ -230,6 +256,8 @@ func _run_scheduled() -> void:
 			fn.call()
 
 func _waves() -> void:
+	if Global.practice:
+		return
 	if time >= next_wave:
 		wave_n += 1
 		next_wave += WAVE_EVERY
@@ -248,6 +276,8 @@ func _waves() -> void:
 				continue
 			var m := Minion.new()
 			m.init_minion(self, s["team"], s["type"], s["lane"], time / 60.0)
+			if empowered.has("%d:%s" % [s["team"], s["lane"]]):
+				m.empower()
 			var pts: Array = m.lane_pts
 			var dir: Vector3 = (pts[1] - pts[0]).normalized()
 			m.position = pts[0] + dir * 7.0 + Vector3(randf_range(-0.5, 0.5), 0, randf_range(-0.5, 0.5))
@@ -586,9 +616,6 @@ func outer_tower(team: int, lane: String):
 			if best == null or s.tier < best.tier:
 				best = s
 	if best == null:
-		for s in structures:
-			if s.team == team and not s.dead and s.lane == "base":
-				return s
 		return cores[team]
 	return best
 
@@ -680,7 +707,13 @@ func on_unit_killed(victim, killer) -> void:
 			if kh != null:
 				kh.cs += 1
 				if kh.role == "stalker":
-					kh.heal(kh.max_hp * 0.06)   # Stalker passive: feed on the hunt
+					# Stalker role passive: feed on the hunt (v0.8: much stronger, so junglers recall less)
+					var big_m: bool = victim.is_boss or victim.max_hp > 1000.0
+					kh.heal(kh.max_hp * (0.16 if big_m else 0.11))
+					kh.mana = minf(kh.max_mana, kh.mana + kh.max_mana * 0.1)
+					fx.ring(kh.flat_pos(), 1.4, Color(0.4, 1.0, 0.5), 0.4)
+				else:
+					kh.heal(kh.max_hp * 0.04)
 				if ct.get("team_reward", false):
 					for h in heroes:
 						if h.team == kh.team:
@@ -736,10 +769,13 @@ func on_unit_killed(victim, killer) -> void:
 				if killer != null and is_instance_valid(killer) and killer.kind == "monster":
 					by = killer.display_name
 				feed("%s was slain by %s" % [_hname(victim), by], Color(0.8, 0.8, 0.8))
+			if kh != null and kh.team != victim.team:
+				kh.on_takedown()
 			for a in assist_list:
 				if a != kh and a.team != victim.team:
 					a.assists += 1
 					a.add_gold(bounty * 0.5)
+					a.on_takedown()
 			_share_xp(victim, 140.0 + 30.0 * victim.level, 24.0)
 			if victim == player:
 				hud.announce("You have been slain!  Respawning in %d" % int(ceil(victim.respawn_t)), Color(1, 0.35, 0.35), 2.5)
@@ -755,6 +791,9 @@ func on_unit_killed(victim, killer) -> void:
 			if kh != null:
 				kh.add_gold(100)
 			announce_all("%s %s destroyed!" % [Global.team_name(victim.team), victim.display_name], Global.team_color(1 - victim.team))
+			if victim.tier == 3:
+				empowered["%d:%s" % [1 - victim.team, victim.lane]] = true
+				announce_all("%s minions in %s lane are now Empowered!" % [Global.team_name(1 - victim.team), victim.lane], Global.team_color(1 - victim.team))
 			_destroy_structure(victim)
 		"core":
 			_destroy_structure(victim)

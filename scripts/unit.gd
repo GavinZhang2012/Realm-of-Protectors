@@ -57,6 +57,8 @@ var root_t: float = 0.0
 var knock_t: float = 0.0       # knocked up (airborne): like a stun, tenacity does not shorten it
 var knock_total: float = 0.0
 var silence_t: float = 0.0     # cannot cast abilities
+var taunt_t: float = 0.0       # v0.9: forced to walk to and attack `taunter`, no abilities
+var taunter = null
 var cc_shield_t: float = 0.0   # v0.6: short CC immunity after a long hard CC (no endless chain stuns)
 var hard_cc_acc: float = 0.0
 var tenacity: float = 0.0
@@ -162,6 +164,12 @@ func update_status(delta: float) -> void:
 	stun_t = maxf(0.0, stun_t - delta)
 	root_t = maxf(0.0, root_t - delta)
 	silence_t = maxf(0.0, silence_t - delta)
+	if taunt_t > 0.0:
+		taunt_t = maxf(0.0, taunt_t - delta)
+		if taunter == null or not is_instance_valid(taunter) or taunter.dead:
+			taunt_t = 0.0
+		if taunt_t <= 0.0:
+			taunter = null
 	cc_shield_t = maxf(0.0, cc_shield_t - delta)
 	if knock_t > 0.0:
 		knock_t = maxf(0.0, knock_t - delta)
@@ -293,6 +301,19 @@ func apply_knockup(t: float) -> void:
 	knock_total = knock_t
 	_on_cc()
 
+## Damage-taken multiplier (Hero overrides it with its role curve).
+func defense_mult() -> float:
+	return 1.0
+
+## Taunt: must walk to and attack the taunter, and cannot cast abilities.
+func apply_taunt(src, t: float) -> void:
+	if is_cc_immune() or dead or structure or src == null:
+		return
+	taunt_t = maxf(taunt_t, t * (1.0 - get_tenacity()))
+	taunter = src
+	target = src
+	_on_cc()
+
 ## Silence: can still move and attack, but not cast abilities.
 func apply_silence(t: float) -> void:
 	if is_cc_immune() or dead:
@@ -337,10 +358,16 @@ func take_damage(amount: float, dtype: String, source, show_number := true) -> f
 		dmg *= 1.0 + maxf(0.0, game.time / 60.0 - 2.0) * 0.32
 		if source != null and is_instance_valid(source) and source.kind == "minion":
 			dmg *= 1.5
+	# v0.7: Protector passives that boost outgoing damage (e.g. Vex: Predator)
+	if source != null and is_instance_valid(source) and source.kind == "hero":
+		dmg *= source.passive_mult(self)
+	# v0.9 role curve on the receiving side (Vanguards shrug off damage, late Rangers are fragile)
+	if kind == "hero" and source != null:
+		dmg *= defense_mult()
 	# v0.6: minions hit Protectors softer and fall faster to them (towers unchanged)
 	if source != null and is_instance_valid(source):
 		if source.kind == "minion" and kind == "hero":
-			dmg *= 0.6
+			dmg *= 0.45
 		elif source.kind == "hero" and kind == "minion":
 			dmg *= 1.35
 	# tenacity-style damage reduction from buffs (e.g. Unstoppable ults)
@@ -370,6 +397,8 @@ func take_damage(amount: float, dtype: String, source, show_number := true) -> f
 		if source.kind == "hero":
 			last_hero_attacker = source
 			last_hero_attacker_t = game.time
+	if game and game.practice != null:
+		game.practice.on_damage(self, source, total)
 	if show_number and game:
 		game.on_damage_number(self, source, total, dtype)
 	if total >= 1.0 and not structure:

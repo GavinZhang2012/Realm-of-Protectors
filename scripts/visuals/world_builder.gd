@@ -13,8 +13,8 @@ const HALF := WORLD * 0.5
 const C := 9                    # channels
 enum { LANE, WATER, STONE, OUTSIDE, AO, SAND, BLUE, RED, WALL }
 
-const RIVER_A := Vector3(-55, 0, -55)
-const RIVER_B := Vector3(55, 0, 55)
+const RIVER_A := MapData.RIVER_A
+const RIVER_B := MapData.RIVER_B
 
 var cell := WORLD / N
 var data := PackedFloat32Array()
@@ -133,8 +133,8 @@ func _bake() -> void:
 		_seg(STONE, bp, bp, 5.0, 7.5, 0.75)
 		_seg(AO, bp, bp, 6.5, 9.0, 0.25)
 	# river
-	_seg(SAND, RIVER_A, RIVER_B, 6.6, 9.8)
-	_seg(WATER, RIVER_A, RIVER_B, 4.4, 7.2)
+	_seg(SAND, RIVER_A, RIVER_B, 5.0, 7.6)
+	_seg(WATER, RIVER_A, RIVER_B, 3.2, 5.4)
 	# bases
 	for t in [0, 1]:
 		var cp := MapData.core_pos(t)
@@ -410,7 +410,7 @@ func _river_decor() -> void:
 	var lilies: Array = []
 	var lily_c: Array = []
 	for i in 46:
-		var p := RIVER_A.lerp(RIVER_B, randf_range(0.04, 0.96)) + perp * randf_range(-4.0, 4.0)
+		var p := RIVER_A.lerp(RIVER_B, randf_range(0.04, 0.96)) + perp * randf_range(-3.0, 3.0)
 		if MapData.on_bridge(p) or p.distance_to(MapData.DRAKE_POS) < 8.0 or p.distance_to(MapData.COLOSSUS_POS) < 8.0:
 			continue   # keep the bridges and boss islands clear
 		var s := randf_range(0.6, 1.2)
@@ -429,7 +429,7 @@ func _river_decor() -> void:
 	var stones := Mesher.new()
 	for i in 44:
 		var side := 1.0 if randf() < 0.5 else -1.0
-		var p := RIVER_A.lerp(RIVER_B, randf()) + perp * side * randf_range(6.5, 8.6)
+		var p := RIVER_A.lerp(RIVER_B, randf()) + perp * side * randf_range(5.0, 6.6)
 		if MapData.on_bridge(p):
 			continue
 		var s := randf_range(0.25, 0.7)
@@ -443,7 +443,7 @@ func _river_decor() -> void:
 		var reed_c: Array = []
 		for i in (420 if quality >= 2 else 180):
 			var side := 1.0 if randf() < 0.5 else -1.0
-			var p := RIVER_A.lerp(RIVER_B, randf()) + perp * side * randf_range(5.2, 7.2)
+			var p := RIVER_A.lerp(RIVER_B, randf()) + perp * side * randf_range(4.0, 5.6)
 			if MapData.on_bridge(p):
 				continue
 			reeds.append(Transform3D(Basis(Vector3.UP, randf() * TAU).scaled(Vector3(1.0, randf_range(1.8, 2.8), 1.0)), p))
@@ -454,7 +454,7 @@ func _river_decor() -> void:
 ## (the river water hurts, so these are the safe crossings).
 func _bridge() -> void:
 	for along in MapData.BRIDGES:
-		_one_bridge(MapData.bridge_center(along), 19.0 if along == 0.0 else 17.0, 9.0 if along == 0.0 else 8.2, along != 0.0)
+		_one_bridge(MapData.bridge_center(along), 16.0 if along == 0.0 else 13.0, 9.0 if along == 0.0 else 8.2, along != 0.0)
 
 func _one_bridge(center: Vector3, length: float, width: float, stone: bool) -> void:
 	var m := Mesher.new()

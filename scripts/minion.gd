@@ -3,9 +3,9 @@ extends Unit
 ## Lane minion: marches along its lane and fights whatever is nearby.
 
 const TYPES := {
-	"melee": {"hp": 330.0, "ad": 14.0, "range": 1.6, "as": 0.8, "armor": 4.0, "mr": 0.0, "gold": 29, "xp": 68.0, "ranged": false},
-	"caster": {"hp": 210.0, "ad": 22.0, "range": 8.5, "as": 0.7, "armor": 0.0, "mr": 10.0, "gold": 21, "xp": 35.0, "ranged": true},
-	"cannon": {"hp": 620.0, "ad": 40.0, "range": 8.5, "as": 0.5, "armor": 10.0, "mr": 10.0, "gold": 70, "xp": 105.0, "ranged": true},
+	"melee": {"hp": 330.0, "ad": 14.0, "range": 1.6, "as": 0.8, "armor": 4.0, "mr": 0.0, "gold": 34, "xp": 80.0, "ranged": false},
+	"caster": {"hp": 210.0, "ad": 22.0, "range": 8.5, "as": 0.7, "armor": 0.0, "mr": 10.0, "gold": 25, "xp": 42.0, "ranged": true},
+	"cannon": {"hp": 620.0, "ad": 40.0, "range": 8.5, "as": 0.5, "armor": 10.0, "mr": 10.0, "gold": 80, "xp": 120.0, "ranged": true},
 }
 const AGGRO := 9.0
 
@@ -16,6 +16,7 @@ var wp_i: int = 1
 var retarget_t: float = 0.0
 var gold_value: int = 20
 var xp_value: float = 50.0
+var frozen: bool = false   # Test Mode dummy: never moves (may hit back if the panel allows it)
 
 func init_minion(g, t: int, type_name: String, lane_name: String, minutes: float) -> void:
 	setup(g, t)
@@ -27,7 +28,7 @@ func init_minion(g, t: int, type_name: String, lane_name: String, minutes: float
 	var grow := 1.0 + minutes * 0.08
 	max_hp = d["hp"] * grow
 	hp = max_hp
-	ad = d["ad"] * (1.0 + minutes * 0.12)
+	ad = d["ad"] * (1.0 + minutes * 0.08)
 	attack_range = d["range"]
 	base_as = d["as"]
 	armor = d["armor"]
@@ -44,6 +45,15 @@ func init_minion(g, t: int, type_name: String, lane_name: String, minutes: float
 	model = Models.minion(mtype, t)
 	model.scale = Vector3.ONE * 1.2
 	add_child(model)
+
+## v0.8: minions in a lane whose enemy base tower is down come out bigger and stronger.
+func empower() -> void:
+	max_hp *= 1.5
+	hp = max_hp
+	ad *= 1.5
+	gold_value = int(gold_value * 0.8)
+	model.scale *= 1.25
+	display_name = "Empowered " + display_name
 
 func _pick_target():
 	# draw aggro from enemy Protectors that just attacked an allied Protector nearby
@@ -75,6 +85,17 @@ func _pick_target():
 func update(delta: float) -> void:
 	update_status(delta)
 	if not can_act():
+		return
+	if frozen:
+		if game.practice != null and game.practice.fight_back:
+			if target == null or not is_instance_valid(target) or target.dead or edge_dist(target) > get_range():
+				target = game.nearest_enemy(flat_pos(), team, get_range(), false)
+			attack_tick()
+		return
+	if taunt_t > 0.0 and taunter != null and is_instance_valid(taunter):
+		target = taunter
+		if not attack_tick():
+			move_toward_point(taunter.flat_pos(), delta)
 		return
 	retarget_t -= delta
 	if target != null and (not is_instance_valid(target) or target.dead or dist_to(target) > AGGRO + 4.0):

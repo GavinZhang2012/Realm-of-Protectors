@@ -176,10 +176,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		var k: int = event.keycode
 		var slot := _slot_of(k)
 		if slot != -1:
-			if event.ctrl_pressed:
+			# v0.8: the number alone levels the skill when you have a point and are out of
+			# combat (or the skill is not learned yet). In a fight it casts; Ctrl+number always levels.
+			if event.ctrl_pressed or (p.can_level(slot) and (p.ability_ranks[slot] == 0 or not _in_combat())):
 				if p.level_ability(slot):
 					game.hud.flash_slot(slot)
 					Global.sound("levelup", null, -8.0, 0.0)
+				elif not event.ctrl_pressed:
+					_start_aim(slot)
 			else:
 				_start_aim(slot)
 			return
@@ -218,6 +222,11 @@ func _unhandled_input(event: InputEvent) -> void:
 					game.hud.toggle_shop()
 				else:
 					game.hud.toggle_pause()
+
+## Fighting right now? (took damage, attacked or cast in the last 4 seconds)
+func _in_combat() -> bool:
+	var p: Hero = game.player
+	return game.time - p.last_hurt_t < 4.0 or game.time - p.reveal_t < 4.0
 
 func _slot_of(k: int) -> int:
 	match k:

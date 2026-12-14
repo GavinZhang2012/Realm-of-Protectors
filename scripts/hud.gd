@@ -155,6 +155,8 @@ func is_over_ui(mp: Vector2) -> bool:
 		return true
 	if shop_panel.visible and shop_panel.get_global_rect().has_point(mp):
 		return true
+	if game.practice != null and game.practice.is_over(mp):
+		return true
 	return false
 
 func minimap_world(mp: Vector2):
@@ -439,6 +441,9 @@ func _draw_world_bars() -> void:
 			var sc := Color(1, 0.8, 0.3)
 			if u.knock_t > 0.0:
 				status = "KNOCKED UP"
+			elif u.taunt_t > 0.0:
+				status = "TAUNTED"
+				sc = Color(1.0, 0.5, 0.35)
 			elif u.stun_t > 0.0:
 				status = "STUNNED"
 			elif u.root_t > 0.0:
@@ -491,6 +496,14 @@ func _draw_top() -> void:
 	_text(Vector2(cx - 60, 30), "%d:%02d" % [int(game.time) / 60, int(game.time) % 60], 22, Color(1, 1, 1), HORIZONTAL_ALIGNMENT_CENTER, 120)
 	var sub := "Towers %d - %d   Drakes %d - %d" % [game.team_towers[0], game.team_towers[1], game.team_drakes[0], game.team_drakes[1]]
 	_text(Vector2(cx - 150, 62), sub, 13, Color(0.85, 0.85, 0.85), HORIZONTAL_ALIGNMENT_CENTER, 300)
+	# v0.9: match phase and how strong your role is right now
+	var p: Hero = game.player
+	var ph: int = Hero.phase_of(p.phase_minutes())
+	var pw: float = p.role_curve("dmg")
+	var word := "strong" if pw >= 1.1 else ("weak" if pw <= 0.85 else "even")
+	var wc := Color(0.5, 1.0, 0.5) if word == "strong" else (Color(1.0, 0.55, 0.45) if word == "weak" else Color(0.9, 0.9, 0.8))
+	overlay.draw_rect(Rect2(cx - 215, 67, 430, 18), Color(0.05, 0.05, 0.08, 0.8))
+	_text(Vector2(cx - 220, 80), "%s - your %s is %s (damage %d%%, health %d%%)" % [Hero.PHASE_NAMES[ph], Global.ROLE_INFO[p.role]["name"], word, int(pw * 100.0), int(p.role_curve("hp") * 100.0)], 13, wc, HORIZONTAL_ALIGNMENT_CENTER, 440)
 	# FPS
 	_text(Vector2(cx + 160, 16), "FPS %d" % Engine.get_frames_per_second(), 12, Color(0.7, 0.7, 0.7))
 
@@ -645,6 +658,10 @@ func levelup_slot_at(mp: Vector2) -> int:
 			return i
 	return -1
 
+func passive_rect() -> Rect2:
+	var r := _panel_rect()
+	return Rect2(r.position.x + 6.0, r.position.y + 8.0, 36.0, 36.0)
+
 func _spell_rect(i: int) -> Rect2:
 	var r := _panel_rect()
 	return Rect2(r.position.x + 428.0 + i * 52.0, r.position.y + 26.0, 46.0, 46.0)
@@ -672,6 +689,18 @@ func _draw_bottom() -> void:
 	overlay.draw_circle(pc + Vector2(36, 36), 15, Color(0.1, 0.1, 0.12))
 	_text(pc + Vector2(21, 42), str(p.level), 16, Color(1, 0.9, 0.5), HORIZONTAL_ALIGNMENT_CENTER, 30)
 	_bar(Rect2(r.position.x + 20, r.position.y + 132, 100, 6), p.xp / p.xp_needed() if p.level < 15 else 1.0, Color(0.7, 0.4, 1.0))
+	# passive (v0.7): small icon on the portrait, stacks in the corner, tooltip on hover
+	var pas: Dictionary = p.passive()
+	if not pas.is_empty():
+		var pr := passive_rect()
+		_box(pr.grow(2.0), p.pdata["accent"].darkened(0.45), Color(0.9, 0.8, 0.5))
+		Icons.draw_icon(overlay, "ab:" + str(pas["name"]), pr.grow(-1.0), p.pdata["accent"].darkened(0.3))
+		var stk: int = p.passive_stacks()
+		if stk >= 0:
+			overlay.draw_circle(pr.end - Vector2(4, 4), 9, Color(0.05, 0.05, 0.08, 0.9), true, -1.0, true)
+			_text(pr.end - Vector2(13, -1), str(stk), 12, Color(1, 0.9, 0.5), HORIZONTAL_ALIGNMENT_CENTER, 18)
+		if pr.has_point(overlay.get_local_mouse_position()):
+			_tooltip(pr.position, "Passive: " + str(pas["name"]), str(pas["desc"]))
 	# abilities
 	var mp := overlay.get_local_mouse_position()
 	var hover := -1
@@ -719,7 +748,7 @@ func _draw_bottom() -> void:
 			var ar2 := _ability_rect(i)
 			overlay.draw_style_box(_sb(Color(0, 0, 0, 0), Color(1, 0.85, 0.3, 0.5 + 0.5 * pulse), 7, 2), ar2.grow(4.0))
 		if any:
-			var txt := "Skill point ready!  Click  +  (or Ctrl + 1-4)" if p.skill_points == 1 else "%d skill points ready!  Click  +  (or Ctrl + 1-4)" % p.skill_points
+			var txt := "Skill point ready!  Press 1-4 or click  +" if p.skill_points == 1 else "%d skill points ready!  Press 1-4 or click  +" % p.skill_points
 			var tr := Rect2(r.position.x + 130, r.position.y - 66, 300, 26)
 			overlay.draw_style_box(_sb(Color(0.08, 0.06, 0.02, 0.85), Color(1, 0.8, 0.3, 0.6 + 0.4 * pulse), 8, 1), tr)
 			_text(Vector2(tr.position.x, tr.position.y + 18), txt, 14, Color(1, 0.9, 0.45), HORIZONTAL_ALIGNMENT_CENTER, tr.size.x)
@@ -849,6 +878,8 @@ func _ability_tooltip(i: int) -> void:
 		lines.append("Knock-up: %.1fs (tenacity does not shorten it)" % float(Abilities.val(a, "knockup", rank)))
 	if a.has("silence"):
 		lines.append("Silence: %.1fs" % float(Abilities.val(a, "silence", rank)))
+	if a.has("taunt"):
+		lines.append("Taunt: %.1fs (enemies must attack you)" % float(Abilities.val(a, "taunt", rank)))
 	if a.has("unstoppable"):
 		lines.append("Unstoppable: %.1fs (immune to crowd control)" % float(a["unstoppable"]))
 	lines.append("Cooldown: %.1fs   Mana: %d" % [p.ability_cooldown(i, rank), int(Abilities.val(a, "mana", rank, 0))])
@@ -889,7 +920,7 @@ func _draw_help() -> void:
 		"Left-click: attack outlined enemy / attack-move",
 		"1 2 3 4: hold to aim, release to cast",
 		"  (left-click casts now, right-click cancels)",
-		"Click + or Ctrl+1/2/3/4: level up an ability",
+		"Skill point: press 1-4 (Ctrl+1-4 in a fight) or click +",
 		"D: Flash    F: Heal / Smite / Teleport",
 		"River water hurts: cross on the bridges",
 		"S: stop    B: recall    P: shop (anywhere)",

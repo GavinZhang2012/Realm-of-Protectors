@@ -14,7 +14,9 @@ var build_i: int = 0
 var last_goal: Vector3 = Vector3(9999, 0, 9999)
 var roam_target = null          # v0.6: enemy Protector we are walking over to gank
 var roam_until: float = 0.0
-var next_roam: float = 150.0    # earliest game time for the next roam
+var next_roam: float = 60.0     # earliest game time for the next roam
+var split_lane: String = "top"  # late-game Stalker split-push lane
+var split_t: float = 0.0
 
 func _init(hero, g) -> void:
 	h = hero
@@ -89,11 +91,14 @@ func _power(list: Array) -> float:
 		p += x.hp * (1.0 + x.level * 0.08) * (x.get_ad() + x.get_ap() * 0.8 + 30.0)
 	return p
 
+## v0.9 phase plan: everyone except the Stalker groups mid for team fights from 7:00;
+## the Stalker jungles until 7:00 and then split-pushes a side lane.
 func _current_lane() -> String:
-	if game.time > 5.0 * 60.0:
+	var mins: float = game.time / 60.0
+	if h.role == "stalker":
+		return _split_lane() if mins >= 7.0 else "jungle"
+	if mins >= 7.0 or h.role == "arcanist":
 		return "mid"
-	if h.lane == "jungle":
-		return "jungle"
 	# lane finished? help push mid
 	var any_left := false
 	for s in game.structures:
@@ -152,14 +157,22 @@ func _roam() -> bool:
 		var e = roam_target
 		if not is_instance_valid(e) or e.dead or game.time > roam_until or h.hp_ratio() < 0.45 or _enemy_tower_covering(e.flat_pos(), 0.0) != null:
 			roam_target = null
-			next_roam = game.time + (40.0 if h.role == "arcanist" else 22.0)
+			next_roam = game.time + (28.0 if h.role == "arcanist" and game.time < 180.0 else (40.0 if h.role == "arcanist" else 22.0))
 			return false
 		# _choose_fight takes over once they are in sight and close; until then keep walking
 		_move(e.flat_pos())
 		return true
-	if game.time < next_roam or h.level < 3 or h.hp_ratio() < 0.7 or h.mana < h.max_mana * 0.5:
+	if game.time < next_roam or h.level < 2 or h.hp_ratio() < 0.7 or h.mana < h.max_mana * 0.5:
 		return false
-	if h.role != "arcanist" and h.role != "stalker":
+	var mins: float = game.time / 60.0
+	# v0.9: the Arcanist is the early ganker (and defends towers mid game); the Stalker ganks 3-7 min
+	if h.role == "arcanist":
+		if mins >= 7.0:
+			return false
+	elif h.role == "stalker":
+		if mins < 3.0 or mins >= 7.0:
+			return false
+	else:
 		return false
 	if h.role == "arcanist":
 		# only leave mid when our wave is safe (no enemy minions close to us)
@@ -179,6 +192,12 @@ func _roam() -> bool:
 		# a good gank: they are hurt, pushed up, or one of our laners is there to help
 		var allies: Array = game.heroes_near(e.flat_pos(), 16.0, h.team)
 		var score: float = d + e.hp_ratio() * 40.0 - allies.size() * 18.0
+		if h.role == "arcanist" and mins >= 3.0:
+			# mid game: help defend our towers first
+			for st in game.structures:
+				if st.team == h.team and not st.dead and st.kind == "tower" and st.flat_pos().distance_to(e.flat_pos()) < 20.0:
+					score -= 25.0
+					break
 		if e.hp_ratio() > 0.8 and allies.is_empty():
 			continue
 		if score < bs:
@@ -230,6 +249,24 @@ func _try_teleport() -> bool:
 			return h.cmd_spell(si, spot)
 	return false
 
+## The side lane the late-game Stalker pushes: enemy towers still standing, fewest enemies.
+func _split_lane() -> String:
+	if game.time < split_t:
+		return split_lane
+	split_t = game.time + 20.0
+	var best := "mid"
+	var bs := 1e9
+	for lane in ["top", "bot"]:
+		var tw = game.outer_tower(1 - h.team, lane)
+		if tw == null or tw.kind == "core":
+			continue
+		var sc: float = float(game.heroes_near(tw.flat_pos(), 30.0, 1 - h.team).size()) * 10.0 + h.flat_pos().distance_to(tw.flat_pos()) * 0.1
+		if sc < bs:
+			bs = sc
+			best = lane
+	split_lane = best
+	return split_lane
+
 func _busy_with_boss() -> bool:
 	return h.target != null and is_instance_valid(h.target) and h.target.kind == "monster" and h.target.is_boss
 
@@ -247,6 +284,9 @@ func _choose_fight(enemies: Array):
 	var allies: Array = game.heroes_near(h.flat_pos(), 20.0, h.team)
 	var foes := _enemy_heroes(20.0)
 	var adv: float = _power(allies) * aggression / maxf(1.0, _power(foes))
+	# Vanguards start team fights when they have friends close by
+	if h.role == "vanguard" and allies.size() >= 2:
+		adv *= 1.3
 	var easy_kill: bool = best.hp_ratio() < 0.25 and h.hp_ratio() > 0.45
 	var tower = _enemy_tower_covering(best.flat_pos(), 1.0)
 	if tower != null and not tower.invulnerable:
@@ -463,7 +503,7 @@ func _jungle() -> void:
 		_monster_tick(h.target)
 		return
 	# gank: help allies who are fighting, or hunt weak enemies nearby
-	if h.level >= 3:
+	if game.time >= 150.0:   # v0.9: no early jungle ganks (the Stalker is weak before 3:00)
 		for e in game.heroes:
 			if e.dead or e.team == h.team or h.dist_to(e) > 32.0 or not game.sees(h.team, e):
 				continue

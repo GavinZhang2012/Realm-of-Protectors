@@ -37,6 +37,7 @@ const LIST := {
 		"color": Color(0.55, 0.62, 0.72), "accent": Color(0.85, 0.75, 0.45),
 		"lore": "A living fortress of granite who swore to guard the Realm's heart.",
 		"mods": {"hp": 60.0, "armor": 4.0},
+		"passive": {"name": "Bedrock", "desc": "When you drop below 35% health, gain a shield worth 15% of your max health for 4 seconds (once every 30 seconds)."},
 		"abilities": [
 			{"name": "Shield Bash", "type": "dash", "dist": 8.0, "hit_radius": 2.2, "stop_on_hero": true,
 				"dmg": [60, 95, 130, 165], "ad": 0.6, "dtype": "phys", "stun": 0.8,
@@ -47,9 +48,9 @@ const LIST := {
 				"cd": [16, 15, 14, 13], "mana": [60, 60, 60, 60],
 				"desc": "Harden into stone: shake off slows and roots, gain a shield, armor, magic resist and 30% tenacity."},
 			{"name": "Quake", "type": "aoe_self", "radius": 6.0, "dmg": [50, 80, 110, 140], "ap": 0.3, "hpr": 0.03,
-				"dtype": "magic", "slow": 0.35, "slow_dur": 1.5,
+				"dtype": "magic", "slow": 0.35, "slow_dur": 1.5, "taunt": [0.8, 0.9, 1.0, 1.1],
 				"cd": [8, 7.5, 7, 6.5], "mana": [45, 45, 45, 45],
-				"desc": "Stomp the ground, damaging and slowing everything around you."},
+				"desc": "Stomp the ground, damaging, slowing and TAUNTING everything around you (they must attack you)."},
 			{"name": "Mountain Fall", "type": "leap", "range": 14.0, "radius": 6.0, "arc": 6.0,
 				"dmg": [150, 250, 350], "ap": 0.5, "hpr": 0.05, "dtype": "magic", "knockup": 1.1, "unstoppable": 1.6,
 				"cd": [80, 70, 60], "mana": [100, 100, 100],
@@ -61,13 +62,15 @@ const LIST := {
 		"color": Color(0.8, 0.45, 0.3), "accent": Color(0.95, 0.9, 0.8),
 		"lore": "A duelist who has never lost a fight she finished.",
 		"mods": {"ad": 6.0},
+		"passive": {"name": "Third Strike", "desc": "Every 3rd basic attack deals bonus physical damage (30 + 5 per level + 25% AD) and heals you for 40% of it."},
 		"abilities": [
 			{"name": "Cleave", "type": "cone", "range": 5.5, "angle": 100.0, "dmg": [70, 110, 150, 190], "ad": 0.9,
 				"dtype": "phys", "vamp": 0.25, "cd": [6, 5.5, 5, 4.5], "mana": [30, 30, 30, 30],
 				"desc": "Swing in a wide arc. Heals you for 25% of the damage dealt."},
 			{"name": "Battle Cry", "type": "buff", "buff": {"as": [0.3, 0.4, 0.5, 0.6], "ms": 1.5}, "duration": 4.0, "cleanse": true,
+				"ally_buff": true, "taunt": 0.75, "radius": 5.0,
 				"cd": [14, 13, 12, 11], "mana": [40, 40, 40, 40],
-				"desc": "Roar to shake off slows and roots and gain attack speed and movement speed."},
+				"desc": "Roar: shake off slows and roots, TAUNT enemies within 5 m, and give yourself and allies nearby attack speed and movement speed."},
 			{"name": "Lunge", "type": "dash", "dist": 8.0, "hit_radius": 2.0, "dmg": [50, 80, 110, 140], "ad": 0.6,
 				"dtype": "phys", "slow": 0.3, "slow_dur": 1.5, "cd": [11, 10, 9, 8], "mana": [40, 40, 40, 40],
 				"desc": "Dash forward, cutting and slowing every enemy you pass."},
@@ -82,6 +85,7 @@ const LIST := {
 		"color": Color(0.5, 0.3, 0.75), "accent": Color(0.45, 1.0, 0.55),
 		"lore": "A swamp witch whose curses are older than the kingdoms.",
 		"mods": {},
+		"passive": {"name": "Witch's Mark", "desc": "Your abilities mark enemies for 4 seconds. Your next basic attack on a marked enemy pops the mark for bonus magic damage (30 + 8 per level + 35% AP)."},
 		"abilities": [
 			{"name": "Hex Bolt", "type": "projectile", "range": 18.0, "speed": 30.0, "width": 1.2,
 				"dmg": [80, 120, 160, 200], "ap": 0.7, "dtype": "magic", "slow": 0.25, "slow_dur": 1.0, "silence": 1.0,
@@ -105,6 +109,7 @@ const LIST := {
 		"color": Color(0.95, 0.8, 0.35), "accent": Color(0.4, 0.75, 1.0),
 		"lore": "An astronomer who learned to pull the stars down from the sky.",
 		"mods": {"ap": 0.0},
+		"passive": {"name": "Astral Charge", "desc": "Each ability you cast stores a charge. With 3 charges, your next ability deals 30% more damage."},
 		"abilities": [
 			{"name": "Starfall", "type": "aoe_target", "range": 17.0, "radius": 3.5, "delay": 0.6,
 				"dmg": [90, 135, 180, 225], "ap": 0.75, "dtype": "magic",
@@ -129,6 +134,7 @@ const LIST := {
 		"color": Color(0.25, 0.25, 0.32), "accent": Color(0.9, 0.2, 0.35),
 		"lore": "A shadow that hunts other hunters.",
 		"mods": {"ad": 1.0},
+		"passive": {"name": "Predator", "desc": "Deal 15% more damage to enemy Protectors below 50% health. A kill or assist on a Protector resets Pounce."},
 		"abilities": [
 			{"name": "Pounce", "type": "target_dash", "range": 9.0, "dmg": [55, 90, 125, 160], "ad": 0.7, "dtype": "phys",
 				"cd": [8, 7, 6, 5], "mana": [35, 35, 35, 35],
@@ -151,6 +157,7 @@ const LIST := {
 		"color": Color(0.35, 0.55, 0.25), "accent": Color(0.7, 0.45, 0.2),
 		"lore": "Raised by the forest itself, part man and part oak.",
 		"mods": {"hp": 20.0, "armor": 1.0},
+		"passive": {"name": "Oakheart", "desc": "In brush or near a jungle camp, regenerate 1.5% of your max health every second. Monsters deal 10% less damage to you."},
 		"abilities": [
 			{"name": "Thorn Whip", "type": "projectile", "range": 14.0, "speed": 32.0, "width": 1.5,
 				"dmg": [70, 110, 150, 190], "ad": 0.9, "dtype": "phys", "slow": 0.4, "slow_dur": 1.5,
@@ -174,6 +181,7 @@ const LIST := {
 		"color": Color(0.35, 0.75, 0.7), "accent": Color(0.95, 0.95, 1.0),
 		"lore": "An archer who rides the wind and never misses twice.",
 		"mods": {},
+		"passive": {"name": "Tailwind", "desc": "Each basic attack gives a Wind stack for 3 seconds (max 4). Each stack gives +0.5 move speed and +5% attack speed."},
 		"abilities": [
 			{"name": "Piercing Arrow", "type": "projectile", "range": 20.0, "speed": 45.0, "width": 1.2, "pierce": true,
 				"dmg": [60, 100, 140, 180], "ad": 1.0, "dtype": "phys",
@@ -196,6 +204,7 @@ const LIST := {
 		"color": Color(0.6, 0.4, 0.25), "accent": Color(1.0, 0.65, 0.2),
 		"lore": "A bounty hunter with a gun almost as loud as her temper.",
 		"mods": {"ad": 3.0},
+		"passive": {"name": "Headshot", "desc": "Every 5th basic attack is a Headshot that deals bonus physical damage (20 + 6 per level + 50% AD)."},
 		"abilities": [
 			{"name": "Buckshot", "type": "cone", "range": 9.0, "angle": 60.0, "dmg": [70, 110, 150, 190], "ad": 0.9,
 				"dtype": "phys", "cd": [7, 6.5, 6, 5.5], "mana": [45, 45, 45, 45],

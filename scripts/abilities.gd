@@ -18,7 +18,7 @@ static func resolve_stats(stats: Dictionary, rank: int) -> Dictionary:
 static func damage_of(h, a: Dictionary, rank: int) -> float:
 	var d := float(val(a, "dmg", rank, 0.0))
 	d += float(a.get("ad", 0.0)) * h.get_ad() + float(a.get("ap", 0.0)) * h.get_ap() + float(a.get("hpr", 0.0)) * h.max_hp
-	return d * h.dmg_mult * h.game.team_mult(h.team)
+	return d * h.dmg_mult * h.game.team_mult(h.team) * h.ability_amp()
 
 static func hit(h, a: Dictionary, rank: int, u, scale := 1.0) -> void:
 	if u == null or not is_instance_valid(u) or u.dead or not is_instance_valid(h):
@@ -34,6 +34,7 @@ static func hit(h, a: Dictionary, rank: int, u, scale := 1.0) -> void:
 			h.heal(dealt * float(a["vamp"]))
 	if u.dead:
 		return
+	h.on_ability_hit(u)
 	if a.has("stun"):
 		u.apply_stun(float(val(a, "stun", rank)))
 	if a.has("root"):
@@ -42,6 +43,8 @@ static func hit(h, a: Dictionary, rank: int, u, scale := 1.0) -> void:
 		u.apply_knockup(float(val(a, "knockup", rank)))
 	if a.has("silence"):
 		u.apply_silence(float(val(a, "silence", rank)))
+	if a.has("taunt") and u.kind in ["hero", "minion"]:
+		u.apply_taunt(h, float(val(a, "taunt", rank)))
 	if a.has("slow"):
 		u.apply_slow(float(a["slow"]), float(a.get("slow_dur", 1.5)))
 
@@ -150,6 +153,8 @@ static func cast(h, slot: int, aim: Vector3, tgt) -> bool:
 				var stop: Vector3 = vp + away.normalized() * (victim.radius + h.radius * 0.5) if away.length() > 0.1 else vp
 				var v2 = victim
 				var ecb2 := func():
+					if v2 == null or not is_instance_valid(v2) or not is_instance_valid(h):
+						return
 					hit(h, a, rank, v2)
 					g.fx.slash(v2.flat_pos(), col)
 					if is_instance_valid(v2) and not v2.dead:
@@ -172,6 +177,17 @@ static func cast(h, slot: int, aim: Vector3, tgt) -> bool:
 		g.fx.ring(h.flat_pos(), 1.4, Color(0.9, 1.0, 1.0), 0.4)
 	if a.has("buff"):
 		h.add_buff(a["name"], resolve_stats(a["buff"], rank), float(a.get("duration", 3.0)))
+		# v0.9: some Vanguard buffs are shared with allied Protectors nearby
+		if a.get("ally_buff", false):
+			for al in g.heroes_near(origin, 10.0, h.team):
+				if al != h:
+					al.add_buff(a["name"], resolve_stats(a["buff"], rank), float(a.get("duration", 3.0)))
+					g.fx.aura(al, col, float(a.get("duration", 3.0)))
+		if t == "buff" and a.has("taunt"):
+			for u in g.enemies_in_radius(origin, float(a.get("radius", 5.0)), h.team):
+				if u.kind in ["hero", "minion"]:
+					u.apply_taunt(h, float(val(a, "taunt", rank)))
+			g.fx.shockwave(origin, float(a.get("radius", 5.0)), Color(1.0, 0.5, 0.3), 0.4)
 		if t == "buff":
 			g.fx.aura(h, col, float(a.get("duration", 3.0)))
 			Global.sound("roar" if a["name"] == "Battle Cry" else "buff", origin)
