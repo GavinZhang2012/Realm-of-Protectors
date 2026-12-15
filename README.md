@@ -20,7 +20,7 @@ target abilities on an enemy out of range: you walk into range and cast Â· hol
 On the setup screen, pick a Protector and press **TEST MODE**. You stand in mid lane facing 4 enemy dummy Protectors (one per role) and a minion pack. None of them can move. A panel lets you change your level, turn off cooldowns, let the dummies hit back, swap them, and read a damage meter (DPS, combo, last hit, total).
 
 ## Passives
-Every Protector has a passive (hover the small icon on your portrait): Brakka **Bedrock**, Kaida **Third Strike**, Morwen **Witch's Mark**, Solis **Astral Charge**, Vex **Predator**, Thorne **Oakheart**, Lyra **Tailwind**, Grit **Headshot**.
+Every Protector has a passive (hover the small icon on your portrait), for example Brakka **Bedrock**, Kaida **Third Strike**, Morwen **Witch's Mark**, Solis **Astral Charge**, Vex **Predator**, Thorne **Oakheart**, Lyra **Tailwind** and Grit **Headshot**. The v1.4 Protectors are described below.
 Your abilities are ready again by the time you respawn, and Heal has a 40 s cooldown.
 
 ## Role power curves (v0.9)
@@ -57,6 +57,24 @@ Main menu > **Hero Guides** (or **HERO GUIDE** on the setup screen, or **Watch t
 
 ### Admin copy
 `run_game_admin.bat` starts the same game in admin mode: **infinite coins**, **every skin unlocked**, and an **EFFECTS LAB** button on the main menu and setup screen. The lab is Test Mode at level 15 with no cooldowns, so you can fire every ability and ultimate straight away. The admin copy keeps its own save file (`profile_admin.cfg`), so your real coins and skins are never touched.
+
+## Advanced Protectors, difficulty and ratings (v1.4)
+There are now **20 Protectors, 5 per role**. Every Protector has a **difficulty** of 1–5 stars (Easy to Master) and ratings for **damage, survival, control and mobility**. They are shown on the setup screen (sorted easiest first) and in the Hero Guides.
+- The original 8 are the easier ones (1–3 stars). The 12 new ones (3–5 stars) have harder, Honor of Kings-inspired mechanics with original names and looks:
+  - **Vanguard:** Rhogar (throw enemies into walls), Corsa (a wave that carries enemies), Ysolde (two stances that change her skills).
+  - **Arcanist:** Veyl (rune traps and a board enemies cannot leave), Lirael (triple dash, a boomerang fan, healing), Kestrel (a long-range sniper whose ultimate fires 3 times).
+  - **Stalker:** Kaelen (double vault over walls, a spinning ultimate), Ryn (cooldown cuts on hit, an untargetable flurry), Selka (mark enemies and chain her ultimate, which resets on marked targets).
+  - **Ranger:** Azhar (Fury fire breath, turns into a dragon), Tamsin (loaded shots, a knockback cannon), Faen (switches between bow and twin blades).
+- **Recast** skills glow on the ability bar with the time left and the casts left. Press the key again before it runs out.
+- Each new Protector has a skin (600 coins), a Hero Guide and its own recommended build.
+
+## Signature effects and flex roles (v1.5)
+- Every Clash Lane Protector has its own effect style and colour: Kaida fire, Brakka amber stone, Rhogar molten rock, Corsa water, Ysolde pink petals or steel-blue blades depending on her stance.
+- **Rhogar** is now a real giant: bigger, tougher and slower, with heavy wind-up skills, and he cannot be knocked back.
+- **Corsa** rides her Tidal Voyage 34 m, far enough to gank another lane and Teleport back.
+- **Flex picks:** Corsa, Kaida and Faen can also jungle, Thorne can also play Clash Lane, Kestrel can also play Gold Lane (marked FLEX on the setup screen).
+- **Gold Lane heroes** now deal most of their damage with basic attacks. Azhar loads Fire, Ash and Lance Rounds into his attacks and dives in as a dragon.
+- **Reworked kits:** Kaelen (light, four movement skills), Ryn (refunds on any hit, double dash), Selka (ranged Moon Disc, resetting dash ultimate), Kestrel (backward hop), Lirael (short-cooldown dashes, a flower on the ground), Veyl (stun line).
 
 ## Equipment (v1.3, Honor of Kings style)
 - **Recipes in 3 tiers** (Basic, Intermediate, Advanced). Buy the parts whenever you can afford them: they merge into the finished item and their cost is subtracted.

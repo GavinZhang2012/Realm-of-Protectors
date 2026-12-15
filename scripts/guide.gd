@@ -69,7 +69,7 @@ func _ready() -> void:
 	game.camera_rig.zoom = 0.8
 	_build_chapters()
 	_build_ui()
-	_play.call_deferred(0)
+	_play.call_deferred(clampi(Global.guide_step, 0, chapters.size() - 1))
 
 # ------------------------------------------------------------------ chapters
 func _build_chapters() -> void:
@@ -156,6 +156,13 @@ func _reset_scene() -> void:
 	p.p_t = 0.0
 	p.shields.clear()
 	p.buffs.clear()
+	# v1.4: back to the first stance, no open recasts, no traps
+	p.form = 0
+	Kits._apply_stance(p)
+	for k in 4:
+		p.recast_left[k] = 0
+		p.recast_stage[k] = 0
+	p.kit["traps"].clear()
 	for d in practice.dummies:
 		if is_instance_valid(d) and not d.dead:
 			d.hp = d.max_hp
@@ -210,11 +217,11 @@ func _demo(ch: Dictionary, g: int) -> void:
 			await _attack(2, g)
 
 func _ability_demo(slot: int, g: int) -> void:
-	var a: Dictionary = game.player.abilities[slot]
+	var a: Dictionary = game.player.ability(slot)
 	var typ: String = a["type"]
 	var rng := float(a.get("range", a.get("dist", 6.0)))
 	match typ:
-		"buff":
+		"buff", "ammo":
 			await _approach(game.player.get_range() + 0.5, g)
 			await _cast(slot, "", g)
 			await _attack(3, g)
@@ -230,6 +237,12 @@ func _ability_demo(slot: int, g: int) -> void:
 			else:
 				await _approach(5.0, g)
 				await _cast(slot, "away", g)
+		"stance":
+			await _approach(game.player.get_range() + 0.5, g)
+			await _cast(slot, "self", g)
+			await _attack(2, g)
+			await _cast(slot, "self", g)
+			await _attack(1, g)
 		"cone":
 			await _approach(minf(rng, 5.0) - 0.5, g)
 			await _cast(slot, "", g)
@@ -238,6 +251,13 @@ func _ability_demo(slot: int, g: int) -> void:
 			await _approach(clampf(rng * 0.7, 3.0, 13.0), g)
 			await _cast(slot, "", g)
 			await _wait(1.2 if a.has("delay") or a.has("ticks") else 0.6)
+	# v1.4: show the recast too
+	var tries := 0
+	while g == gen and game.player.in_recast(slot) and tries < 3:
+		tries += 1
+		await _wait(0.35)
+		await _cast(slot, "", g)
+		await _wait(0.5)
 
 func _passive_demo(g: int) -> void:
 	var p: Hero = game.player
@@ -302,6 +322,64 @@ func _passive_demo(g: int) -> void:
 			p.hp = p.max_hp * 0.55
 			p.cmd_move(c2)
 			await _wait(4.5)
+		# v1.4 advanced Protectors
+		"rhogar":
+			await _approach(3.0, g)
+			game.hud.announce("Low health = less damage taken", Color(1, 0.6, 0.5), 1.4)
+			p.take_damage(p.max_hp * 0.6, "true", null)
+			await _attack(3, g)
+		"corsa":
+			await _approach(8.0, g)
+			await _cast(1, "", g)
+			await _attack(1, g)
+			game.hud.announce("Undertow wave!", Color(0.5, 0.85, 1.0), 1.0)
+			await _wait(0.8)
+		"ysolde", "faen":
+			await _approach(3.0 if pid == "ysolde" else 9.0, g)
+			await _attack(2, g)
+			await _cast(1, "self", g)
+			await _attack(2, g)
+			await _cast(1, "self", g)
+			await _attack(1, g)
+		"veyl":
+			await _approach(12.0, g)
+			for s in [0, 2]:
+				await _cast(s, "", g)
+				await _wait(0.8)
+			game.hud.announce("Rune Marks stack to 3, then detonate", Color(0.4, 0.95, 1.0), 1.4)
+			p.ability_cd[0] = 0.0
+			await _cast(0, "", g)
+			await _wait(1.2)
+		"lirael":
+			p.hp = p.max_hp * 0.5
+			await _approach(10.0, g)
+			await _cast(0, "", g)
+			game.hud.announce("Each hit on a Protector heals you", Color(1.0, 0.6, 0.75), 1.4)
+			await _wait(1.5)
+		"kestrel":
+			await _approach(20.0, g)
+			game.hud.announce("From far away: +35% damage", Color(1.0, 0.85, 0.3), 1.4)
+			await _cast(0, "", g)
+			await _wait(1.2)
+		"selka":
+			await _approach(5.0, g)
+			await _cast(0, "", g)
+			await _attack(1, g)
+			game.hud.announce("Mark popped by an attack", Color(0.75, 0.85, 1.0), 1.2)
+			await _cast(0, "", g)
+			await _wait(0.6)
+		"kaelen", "ryn":
+			await _approach(2.0, g)
+			await _attack(4, g)
+		"azhar":
+			await _approach(9.0, g)
+			await _attack(6, g)
+		"tamsin":
+			await _approach(9.0, g)
+			await _cast(0, "side", g)
+			await _attack(1, g)
+			game.hud.announce("Loaded Round: longer range, more damage", Color(1.0, 0.6, 0.3), 1.4)
+			await _attack(2, g)
 		_:
 			await _approach(3.0, g)
 			await _attack(3, g)
@@ -356,7 +434,7 @@ func _cast(slot: int, mode: String, g: int) -> void:
 	var t = _target(2 if mode == "next" else 1)
 	if t == null or g != gen:
 		return
-	var a: Dictionary = p.abilities[slot]
+	var a: Dictionary = p.ability(slot)
 	var typ: String = a["type"]
 	var fwd: Vector3 = t.flat_pos() - p.flat_pos()
 	fwd.y = 0.0
@@ -376,7 +454,7 @@ func _cast(slot: int, mode: String, g: int) -> void:
 	p.ability_cd[slot] = 0.0
 	p.mana = p.max_mana
 	_key_pop(slot)
-	if typ == "target" or typ == "target_dash":
+	if typ in ["target", "target_dash", "flurry"]:
 		p.queue_cast(slot, t)
 	else:
 		p.cmd_cast(slot, aim, t)
@@ -540,7 +618,7 @@ func _show_chapter() -> void:
 			match str(st[0]):
 				"cast":
 					node = _chip(Global.key_label("ability%d" % (int(st[1]) + 1)))
-					node.tooltip_text = str(game.player.abilities[int(st[1])]["name"])
+					node.tooltip_text = str(game.player.ability(int(st[1]))["name"])
 				"attack":
 					node = _chip("Attack" + (" x%d" % int(st[1]) if int(st[1]) > 1 else ""), false)
 			if node != null:
@@ -564,7 +642,7 @@ func _highlight_chip(i: int) -> void:
 			n.modulate = Color(1.4, 1.25, 0.7) if k == i else (Color(1, 1, 1) if i == -1 else Color(0.7, 0.7, 0.75))
 
 func _key_pop(slot: int) -> void:
-	key_pop_l.text = "[%s]  %s" % [Global.key_label("ability%d" % (slot + 1)), game.player.abilities[slot]["name"]]
+	key_pop_l.text = "[%s]  %s" % [Global.key_label("ability%d" % (slot + 1)), game.player.ability(slot)["name"]]
 	key_pop.reset_size()
 	var w: float = game.hud.overlay.size.x - 460.0
 	key_pop.position = Vector2(460.0 + (w - key_pop.size.x) * 0.5, game.hud.overlay.size.y * 0.7)

@@ -133,6 +133,24 @@ const BUILDS := {
 	"thorne": ["bloodfang_talon", "warrior_treads", "warlord_axe", "crimson_reaver", "glacial_plate", "heart_mountain"],
 	"lyra": ["swiftstrike_greaves", "viper_edge", "sunforged", "doombringer", "crimson_reaver", "phoenix_plume"],
 	"grit": ["swiftstrike_greaves", "sunforged", "doombringer", "viper_edge", "crimson_reaver", "phoenix_plume"],
+	# v1.4 advanced Protectors
+	"rhogar": ["warrior_treads", "warlord_axe", "heart_mountain", "titan_aegis", "glacial_plate", "phoenix_plume"],
+	"corsa": ["warrior_treads", "heart_mountain", "warlord_axe", "titan_aegis", "bramble_mail", "phoenix_plume"],
+	"ysolde": ["warrior_treads", "storm_blade", "warlord_axe", "crimson_reaver", "heart_mountain", "phoenix_plume"],
+	"veyl": ["arcane_slippers", "witch_moon", "frost_orb", "void_codex", "starweave", "soul_lantern"],
+	"lirael": ["mystic_steps", "grimoire", "soul_lantern", "witch_moon", "void_codex", "starweave"],
+	"kestrel": ["arcane_slippers", "void_codex", "starweave", "witch_moon", "grimoire", "phoenix_plume"],
+	"selka": ["moonfire_talon", "arcane_slippers", "grimoire", "void_codex", "starweave", "soul_lantern"],
+	"kaelen": ["bloodfang_talon", "warrior_treads", "storm_blade", "warlord_axe", "crimson_reaver", "heart_mountain"],
+	"ryn": ["bloodfang_talon", "warrior_treads", "storm_blade", "doombringer", "crimson_reaver", "phoenix_plume"],
+	"azhar": ["swiftstrike_greaves", "viper_edge", "sunforged", "doombringer", "crimson_reaver", "phoenix_plume"],
+	"tamsin": ["swiftstrike_greaves", "storm_blade", "sunforged", "doombringer", "crimson_reaver", "phoenix_plume"],
+	"faen": ["swiftstrike_greaves", "crimson_reaver", "sunforged", "doombringer", "viper_edge", "phoenix_plume"],
+	# v1.5 flex roles
+	"faen@stalker": ["bloodfang_talon", "warrior_treads", "storm_blade", "crimson_reaver", "doombringer", "phoenix_plume"],
+	"corsa@stalker": ["ironbark_talon", "warrior_treads", "warlord_axe", "heart_mountain", "titan_aegis", "phoenix_plume"],
+	"kaida@stalker": ["bloodfang_talon", "warrior_treads", "storm_blade", "crimson_reaver", "warlord_axe", "phoenix_plume"],
+	"thorne@vanguard": ["warrior_treads", "warlord_axe", "heart_mountain", "bramble_mail", "titan_aegis", "phoenix_plume"],
 }
 ## Fallback per role (for Protectors without their own build).
 const ROLE_BUILDS := {
@@ -143,6 +161,9 @@ const ROLE_BUILDS := {
 }
 
 static func build_for(pid: String, role: String) -> Array:
+	# v1.5: a flex Protector has its own build for its other role ("pid@role")
+	if BUILDS.has(pid + "@" + role):
+		return BUILDS[pid + "@" + role]
 	return BUILDS.get(pid, ROLE_BUILDS.get(role, []))
 
 const STAT_NAMES := {

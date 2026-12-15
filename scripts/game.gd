@@ -168,11 +168,17 @@ func _spawn_camp(camp: Dictionary) -> void:
 func _spawn_heroes() -> void:
 	for t in [0, 1]:
 		var i := 0
+		var used: Array = []   # v1.5: a flex Protector plays only one role per team
+		if t == 0:
+			used.append(Global.player_protector)
 		for role in Global.ROLES:
 			if Global.practice and not (t == 0 and role == Global.player_role):
 				continue   # Test Mode: only you; the practice node adds the dummies
 			var pid: String
-			var options: Array = Protectors.for_role(role)
+			var options: Array = Protectors.for_role(role).duplicate()
+			for u in used:
+				if options.size() > 1 and not (t == 0 and role == Global.player_role):
+					options.erase(u)
 			if t == 0 and role == Global.player_role:
 				pid = Global.player_protector if Protectors.LIST.has(Global.player_protector) else options[0]
 			elif role == Global.player_role and options.size() > 1:
@@ -187,7 +193,8 @@ func _spawn_heroes() -> void:
 				sk = Global.equipped_skin(pid)
 			elif randf() < 0.25 and not Global.passivetest:
 				sk = str(Skins.for_hero(pid).get("id", ""))
-			h.init_hero(self, t, pid, ROLE_LANE[role], sk)
+			used.append(pid)
+			h.init_hero(self, t, pid, ROLE_LANE[role], sk, role)
 			var fp := MapData.fountain_pos(t)
 			var a := i * PI / 2.0 + PI / 4.0
 			h.position = fp + Vector3(cos(a) * 4.0, 0, sin(a) * 4.0)

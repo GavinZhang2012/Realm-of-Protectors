@@ -867,3 +867,218 @@ func death_fall(u) -> void:
 	tw.tween_interval(0.9)
 	tw.tween_property(copy, "position:y", copy.position.y - 3.0, 0.9).set_ease(Tween.EASE_IN)
 	tw.tween_callback(copy.queue_free)
+
+# ================================================================== v1.5: themed effects
+## Chunks of rock thrown up out of the ground (giants, slams). `c` tints the glowing cracks.
+func boulders(pos: Vector3, r: float, c: Color, count := 8) -> void:
+	if Global.quality == 0:
+		count = count / 2
+	var rock := Models.mat(Color(0.36, 0.3, 0.26), 0.0, 0.9)
+	for i in count:
+		var a := TAU * i / count + randf_range(-0.3, 0.3)
+		var d := randf_range(0.3, 1.0) * r
+		var s := randf_range(0.35, 0.8)
+		var mi := _mesh(Models.box(Vector3(s, s * 0.8, s * 1.1)), rock, Vector3(pos.x, 0.2, pos.z))
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		mi.rotation = Vector3(randf() * TAU, randf() * TAU, randf() * TAU)
+		var end := pos + Vector3(cos(a) * d, 0.0, sin(a) * d)
+		var top := (pos + end) * 0.5 + Vector3(0, randf_range(2.0, 4.0), 0)
+		var dur := randf_range(0.45, 0.7)
+		var tw := mi.create_tween()
+		tw.tween_property(mi, "position", top, dur * 0.5).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+		tw.parallel().tween_property(mi, "rotation", mi.rotation + Vector3(3, 2, 1), dur)
+		tw.tween_property(mi, "position", Vector3(end.x, 0.2, end.z), dur * 0.5).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+		tw.tween_interval(0.5)
+		tw.tween_property(mi, "scale", Vector3.ONE * 0.01, 0.3)
+		tw.tween_callback(mi.queue_free)
+	# molten glow in the cracks
+	var g := _disc(pos, r * 0.9, _hdr(c, 1.6, 0.7), 0.09, true, true)
+	_fade_and_free(g, g.material_override, 1.0, 1.1)
+	cracks(pos, r)
+	dust(pos, r, Color(0.5, 0.42, 0.34), 30)
+
+## A line of glowing cracks along a path (heavy charges).
+func fissure(a: Vector3, b: Vector3, c: Color) -> void:
+	var n := int(clampf(a.distance_to(b) / 1.6, 2.0, 24.0))
+	for i in n:
+		var p := a.lerp(b, float(i) / float(n - 1))
+		var t := get_tree().create_timer(i * 0.035, false)
+		t.timeout.connect(func():
+			if not is_inside_tree():
+				return
+			cracks(p, 1.6)
+			var g := _disc(p, 1.0, _hdr(c, 1.5, 0.55), 0.09, true, true)
+			_fade_and_free(g, g.material_override, 0.9, 1.2)
+			if i % 2 == 0:
+				dust(p, 1.4, Color(0.5, 0.42, 0.34), 8))
+
+## Spray of water drops and a foam ring.
+func splash(pos: Vector3, r: float, c := Color(0.35, 0.8, 1.0)) -> void:
+	sparks(pos + Vector3(0, 0.4, 0), Color(0.85, 0.97, 1.0), int(clampf(r * 8.0, 10.0, 40.0)), 5.0 + r, 0.7, 0.24, true)
+	sparks(pos + Vector3(0, 0.3, 0), c, int(clampf(r * 5.0, 6.0, 26.0)), 3.5 + r, 0.6, 0.3, true)
+	shockwave(pos, r, Color(0.85, 0.97, 1.0), 0.55)
+	shockwave(pos, r * 0.7, c, 0.45)
+	var g := _disc(pos, r, _hdr(c, 1.2, 0.5), 0.1, true, true)
+	_fade_and_free(g, g.material_override, 0.7, 1.2)
+
+## A wall of water that travels with `u` while it dashes (Corsa's Tidal Voyage).
+func wave_ride(u, c: Color, dur: float) -> void:
+	if u == null or not is_instance_valid(u):
+		return
+	var holder := Node3D.new()
+	u.add_child(holder)
+	var wu: WeakRef = weakref(u)
+	var wh: WeakRef = weakref(holder)
+	var m := _energy_mat(c, 2.0, Vector2(0.0, -2.2), 0.35)
+	var wall := MeshInstance3D.new()
+	wall.mesh = Models.cyl(2.6, 3.4, 3.2, 20)
+	wall.material_override = m
+	wall.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	wall.position = Vector3(0, 1.4, -0.6)
+	wall.scale = Vector3(1.3, 0.2, 0.55)
+	holder.add_child(wall)
+	var crest := MeshInstance3D.new()
+	crest.mesh = Models.torus(2.4, 2.9)
+	crest.material_override = Models.fx_mat(_hdr(Color(0.85, 0.97, 1.0), 1.8, 0.8), true)
+	crest.position = Vector3(0, 2.9, 0.4)
+	crest.rotation_degrees = Vector3(75, 0, 0)
+	crest.scale = Vector3(1.0, 1.0, 0.45)
+	holder.add_child(crest)
+	var tw := wall.create_tween()
+	tw.tween_property(wall, "scale", Vector3(1.3, 1.0, 0.55), 0.25).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+	var steps := int(dur / 0.12)
+	for k in steps:
+		get_tree().create_timer(k * 0.12, false).timeout.connect(func():
+			var uu = wu.get_ref()
+			if uu != null and is_inside_tree():
+				var p: Vector3 = uu.flat_pos()
+				sparks(p + Vector3(0, 0.5, 0), Color(0.85, 0.97, 1.0), 10, 6.0, 0.5, 0.26, true)
+				var g := _disc(p, 2.4, _hdr(c, 1.2, 0.45), 0.1, true, true)
+				_fade_and_free(g, g.material_override, 0.9, 1.4))
+	get_tree().create_timer(dur, false).timeout.connect(func():
+		var hd = wh.get_ref()
+		if hd != null:
+			var t2: Tween = hd.create_tween()
+			t2.tween_property(hd, "scale", Vector3(1.3, 0.05, 1.3), 0.3)
+			t2.tween_callback(hd.queue_free))
+
+## Drifting petals (pink by default).
+func petals(pos: Vector3, c: Color, amount := 18, spread := 2.0) -> void:
+	var p := CPUParticles3D.new()
+	p.one_shot = true
+	p.explosiveness = 0.85
+	p.amount = amount if Global.quality > 0 else amount / 2
+	p.lifetime = 1.1
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = spread * 0.5
+	p.direction = Vector3(0, 1, 0)
+	p.spread = 180.0
+	p.initial_velocity_min = 1.5
+	p.initial_velocity_max = 4.0
+	p.gravity = Vector3(0, -2.2, 0)
+	p.angular_velocity_min = -360.0
+	p.angular_velocity_max = 360.0
+	p.scale_amount_min = 0.6
+	p.scale_amount_max = 1.2
+	var q := QuadMesh.new()
+	q.size = Vector2(0.28, 0.16)
+	p.mesh = q
+	var m := Models.fx_mat(_hdr(c, 1.5, 0.95), true)
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.albedo_texture = Props.soft_dot()
+	p.material_override = m
+	p.color_ramp = Props.fade_ramp()
+	p.position = pos
+	add_child(p)
+	p.emitting = true
+	get_tree().create_timer(1.5, false).timeout.connect(p.queue_free)
+
+## Rising embers and a hot flash (fire blades).
+func embers(pos: Vector3, c: Color, amount := 16, r := 1.2) -> void:
+	sparks(pos, c.lerp(Color(1.0, 0.85, 0.4), 0.4), amount, 3.0 + r, 0.9, 0.2, true)
+	sparks(pos, c, amount / 2, 6.0 + r, 0.4, 0.28, false)
+	light_flash(pos, c, 2.2, 6.0 + r * 2.0, 0.3)
+
+## A burning crescent swing: the blade arc plus a darker inner arc and embers.
+func fire_swing(pos: Vector3, dir: Vector3, radius: float, c: Color, arc := 170.0) -> void:
+	swoosh(pos, dir, radius, c.lerp(Color(1.0, 0.9, 0.5), 0.35), arc, 0.26, 0.0, 0.7)
+	swoosh(pos + Vector3(0, 0.15, 0), dir, radius * 0.8, c, arc - 20.0, 0.32, 10.0, 0.5)
+	for k in 5:
+		var d: Vector3 = dir.rotated(Vector3.UP, deg_to_rad(randf_range(-0.5, 0.5) * arc))
+		embers(pos + d * radius * randf_range(0.5, 0.95) - Vector3(0, 0.6, 0), c, 6, 0.6)
+
+## A glowing flower that blooms on the ground (Lirael's Petal Storm). With `u` it travels with that unit.
+func flower(pos: Vector3, r: float, c: Color, dur: float, u = null) -> void:
+	var holder := Node3D.new()
+	if u != null and is_instance_valid(u):
+		u.add_child(holder)
+		holder.position = Vector3(0, 0.14, 0)
+	else:
+		add_child(holder)
+		holder.position = Vector3(pos.x, 0.14, pos.z)
+	var mats: Array = []
+	for ring in 2:
+		var n := 8
+		var pr := r * (0.55 if ring == 0 else 0.32)
+		var m := Models.fx_mat(_hdr(c.lerp(Color.WHITE, 0.15 * ring), 0.9, 0.28 if ring == 0 else 0.36), true)
+		mats.append(m)
+		for i in n:
+			var ang := TAU * i / n + ring * PI / n
+			var petal := MeshInstance3D.new()
+			petal.mesh = Models.sphere(1.0, 12)
+			petal.material_override = m
+			petal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			petal.position = Vector3(sin(ang), 0.02 * ring, cos(ang)) * pr
+			petal.rotation.y = ang
+			petal.scale = Vector3(r * 0.16, 0.03, pr * 0.95)
+			holder.add_child(petal)
+	var core := MeshInstance3D.new()
+	core.mesh = Models.sphere(1.0, 12)
+	var cm := Models.fx_mat(_hdr(Color(1.0, 0.85, 0.45), 1.2, 0.6), true)
+	mats.append(cm)
+	core.material_override = cm
+	core.scale = Vector3(r * 0.14, 0.05, r * 0.14)
+	core.position.y = 0.05
+	holder.add_child(core)
+	var glow := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(r * 2.4, r * 2.4)
+	q.orientation = PlaneMesh.FACE_Y
+	glow.mesh = q
+	var gm := Models.fx_mat(_hdr(c, 0.7, 0.16), true)
+	gm.albedo_texture = Props.soft_dot()
+	mats.append(gm)
+	glow.material_override = gm
+	glow.position.y = -0.04
+	holder.add_child(glow)
+	holder.scale = Vector3.ONE * 0.05
+	var tw := holder.create_tween()
+	tw.tween_property(holder, "scale", Vector3.ONE, 0.45).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+	var spin := holder.create_tween().set_loops(int(dur / 4.0) + 1)
+	spin.tween_property(holder, "rotation:y", TAU, 4.0).as_relative()
+	var wh: WeakRef = weakref(holder)
+	get_tree().create_timer(maxf(0.1, dur - 0.5), false).timeout.connect(func():
+		var hd = wh.get_ref()
+		if hd == null:
+			return
+		var t2: Tween = hd.create_tween().set_parallel(true)
+		for m in mats:
+			t2.tween_property(m, "albedo_color:a", 0.0, 0.5)
+		t2.tween_property(hd, "scale", Vector3.ONE * 1.25, 0.5)
+		t2.chain().tween_callback(hd.queue_free))
+
+## Thin streaks of wind along a path (light, fast dashes).
+func streaks(a: Vector3, b: Vector3, c: Color, n := 5) -> void:
+	var d := b - a
+	d.y = 0.0
+	var ln := d.length()
+	if ln < 0.3:
+		return
+	var dn := d / ln
+	var side := Vector3(-dn.z, 0, dn.x)
+	for i in n:
+		var off := side * randf_range(-0.9, 0.9) + Vector3(0, randf_range(0.5, 2.0), 0)
+		var m := Models.fx_mat(_hdr(c.lerp(Color.WHITE, 0.4), 2.2, 0.8), true)
+		var mi := _mesh(Models.box(Vector3(0.05, 0.05, ln * randf_range(0.5, 0.9))), m, (a + b) * 0.5 + off)
+		mi.basis = Basis.looking_at(dn, Vector3.UP)
+		_fade_and_free(mi, m, randf_range(0.25, 0.4))

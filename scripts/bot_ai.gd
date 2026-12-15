@@ -432,6 +432,8 @@ func _use_abilities_on(t) -> void:
 				# ranged Protectors blink away when a melee enemy gets on top of them
 				if not a.has("empower") and h.ranged and d < 4.5 and not t.ranged:
 					ok = true
+			_:
+				ok = Kits.bot_ok(h, a, t, d)   # v1.4 types (stance, trap, cage, flurry...)
 		if not ok:
 			continue
 		var aim := _predict(t, a)

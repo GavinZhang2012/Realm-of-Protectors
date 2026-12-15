@@ -115,4 +115,5 @@ func update(delta: float) -> void:
 		return
 	if attack_tick():
 		return
-	chase(target, delta)
+	if target != null:
+		chase(target, delta)

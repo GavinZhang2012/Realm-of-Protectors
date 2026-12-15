@@ -350,7 +350,7 @@ func _draw_aim() -> void:
 			var hw := float(a.get("width", 1.2)) * 0.8 + 0.5
 			var e := o + dir * rng
 			_shape([o + side * hw, e + side * hw, e + dir * hw * 1.4, e - side * hw, o - side * hw], fill, line)
-		"aoe_target":
+		"aoe_target", "trap", "cage":
 			var pt := o + dir * minf(to.length(), rng)
 			_shape(_circle_pts(pt, float(a["radius"])), fill, line)
 			if a.has("ticks") or a.has("delay"):
@@ -368,7 +368,7 @@ func _draw_aim() -> void:
 			var e2: Vector3 = game.nav.last_free_along(o, o + dir * d)
 			_shape([o + side * hw2, e2 + side * hw2, e2 - side * hw2, o - side * hw2], fill, line)
 			_shape(_circle_pts(e2, 1.0, 20), Color(1, 1, 1, 0.25), line)
-		"blink":
+		"blink", "rune_swap":
 			var e3: Vector3 = game.nav.blink_target(o, o + dir * maxf(2.0, minf(to.length(), float(a["dist"]))))
 			_shape(_circle_pts(e3, 1.1, 20), fill, line)
 			var ln := _proj([o, e3])
@@ -380,7 +380,7 @@ func _draw_aim() -> void:
 			var ln2 := _proj([o, e4])
 			if ln2.size() == 2:
 				overlay.draw_dashed_line(ln2[0], ln2[1], line, 2.0, 8.0)
-		"target", "target_dash":
+		"target", "target_dash", "flurry":
 			var tgt = hovered
 			var ok: bool = tgt != null and (not a.get("heroes_only", false) or tgt.kind == "hero") and p.edge_dist(tgt) <= rng
 			var c := Color(0.4, 1.0, 0.5, 0.9) if ok else Color(1.0, 0.4, 0.3, 0.9)
@@ -738,7 +738,7 @@ func _draw_bottom() -> void:
 	var hover := -1
 	for i in 4:
 		var ar := _ability_rect(i)
-		var a: Dictionary = p.abilities[i]
+		var a: Dictionary = p.ability(i)
 		var rank: int = p.ability_ranks[i]
 		var col: Color = p.pdata["accent"].darkened(0.35) if rank > 0 else Color(0.2, 0.2, 0.22)
 		var ready: bool = rank > 0 and p.ability_cd[i] <= 0.0 and p.mana >= p.ability_mana(i)
@@ -754,6 +754,13 @@ func _draw_bottom() -> void:
 		elif ready and flash_t[i] > 0.0:
 			overlay.draw_style_box(_sb(Color(1, 1, 0.8, flash_t[i] * 2.0), Color(0, 0, 0, 0), 6, 0), ar.grow(-2.0))
 		overlay.draw_circle(ar.position + Vector2(9, 10), 9, Color(0.05, 0.05, 0.08, 0.85), true, -1.0, true)
+		if p.in_recast(i):
+			# v1.4: recast window open - glowing frame, time left and casts left
+			var pulse := 0.6 + 0.4 * sin(Time.get_ticks_msec() * 0.012)
+			overlay.draw_style_box(_sb(Color(0, 0, 0, 0), Color(0.5, 1.0, 1.0, pulse), 6, 3), ar.grow(1.0))
+			_text(Vector2(ar.position.x, ar.position.y + 30), "%.1f" % float(p.recast_t[i]), 15, Color(0.7, 1.0, 1.0), HORIZONTAL_ALIGNMENT_CENTER, ar.size.x)
+			overlay.draw_circle(ar.end - Vector2(9, 9), 9, Color(0.05, 0.2, 0.25, 0.95), true, -1.0, true)
+			_text(ar.end - Vector2(18, 3), "x%d" % int(p.recast_left[i]), 11, Color(0.7, 1.0, 1.0), HORIZONTAL_ALIGNMENT_CENTER, 18)
 		_text(ar.position + Vector2(4.5, 15), Global.key_label("ability%d" % (i + 1)), 13, Color(1, 0.9, 0.6), HORIZONTAL_ALIGNMENT_CENTER, 9)
 		# rank pips
 		for k in p.max_rank(i):
@@ -844,6 +851,9 @@ func _draw_bottom() -> void:
 	var bx := r.position.x
 	for bf in p.buffs:
 		var txt := "%s %ds" % [bf["name"], int(ceil(bf["t"]))]
+		if float(bf["t"]) > 9999.0:
+			# v1.5: permanent buffs (stances) show their name, not a huge timer
+			txt = str(p.pdata["stances"][p.form]) if bf["name"] == "Stance" and p.pdata.has("stances") else str(bf["name"])
 		_text(Vector2(bx, r.position.y - 46), txt, 13, Color(0.7, 1, 0.8))
 		bx += font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 16
 	if p.recall_t > 0.0:
@@ -897,7 +907,7 @@ func _draw_next_item() -> void:
 
 func _ability_tooltip(i: int) -> void:
 	var p: Hero = game.player
-	var a: Dictionary = p.abilities[i]
+	var a: Dictionary = p.ability(i)
 	var rank: int = maxi(1, p.ability_ranks[i])
 	var lines: PackedStringArray = []
 	lines.append(a["desc"])

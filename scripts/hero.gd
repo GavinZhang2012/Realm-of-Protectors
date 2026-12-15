@@ -82,6 +82,16 @@ var damage_log: Dictionary = {}   # enemy hero -> last time they hit us
 var base_stats: Dictionary
 # --- passive state (v0.7). What each counter means depends on the Protector (see passive_*).
 var p_count: int = 0          # attack counter / charges / stacks
+# v1.4 advanced kits (see kits.gd)
+var form: int = 0                 # stance / form (Ysolde, Faen): abilities with "alt" swap
+var recast_left: Array = [0, 0, 0, 0]   # casts left before the cooldown starts
+var recast_t: Array = [0.0, 0.0, 0.0, 0.0]
+var recast_stage: Array = [0, 0, 0, 0]
+var cd_scale: Array = [1.0, 1.0, 1.0, 1.0]  # cooldown refunds waiting for the cooldown to start
+var casting: int = -1
+var kit: Dictionary = {}
+var refund_serial: Dictionary = {}
+var cast_serial: int = 0
 var guided: bool = false       # v1.1: driven by a Hero Guide (no idle auto-attack)
 var attacks_landed: int = 0    # v1.1: counts basic attacks that hit (Hero Guides)
 var p_t: float = 0.0          # passive cooldown or stack timer
@@ -100,20 +110,23 @@ var dummy: bool = false       # Test Mode target: never moves, respawns where it
 var home: Vector3
 var fountain: Vector3
 
-func init_hero(g, t: int, protector_id: String, assigned_lane: String, skin_id := "") -> void:
+func init_hero(g, t: int, protector_id: String, assigned_lane: String, skin_id := "", as_role := "") -> void:
 	setup(g, t)
 	kind = "hero"
 	pid = protector_id
 	pdata = Protectors.LIST[pid]
 	role = pdata["role"]
+	# v1.5: flex Protectors can play another role (stats, spells, lane and power curve of that role)
+	if as_role != "" and as_role in Protectors.roles_of(protector_id):
+		role = as_role
 	lane = assigned_lane
 	display_name = pdata["name"]
 	abilities = pdata["abilities"]
-	base_stats = Protectors.BASE[role]
+	base_stats = Protectors.BASE[pdata["role"]]   # v1.5: a flex pick keeps its own stats (range, health); role sets spells, lane and curve
 	ranged = base_stats["ranged"]
 	skin = Skins.by_id(skin_id) if Skins.for_hero(protector_id).get("id", "") == skin_id else {}
 	proj_color = fx_col()
-	radius = 0.9
+	radius = 0.9 * float(pdata.get("size", 1.0))
 	bar_height = 4.7
 	if role == "stalker":
 		spells = ["flash", "smite"]
@@ -124,6 +137,7 @@ func init_hero(g, t: int, protector_id: String, assigned_lane: String, skin_id :
 	recalc(true)
 	hp = max_hp
 	mana = max_mana
+	Kits.init(self)
 
 # ------------------------------------------------------------------ stats
 ## Sum of a stat over carried items, plus jungle-item stacks and evolution (v1.3).
@@ -155,11 +169,11 @@ func recalc(first := false) -> void:
 	if item_passives.has("overflow"):
 		ap *= 1.25
 	armor = bs["armor"] + bs["armor_l"] * lv + float(mods.get("armor", 0.0)) + item_stat("armor")
-	mr = bs["mr"] + bs["mr_l"] * lv + item_stat("mr")
-	base_as = bs["as"]
+	mr = bs["mr"] + bs["mr_l"] * lv + float(mods.get("mr", 0.0)) + item_stat("mr")
+	base_as = bs["as"] + float(mods.get("as", 0.0))
 	as_bonus = bs["as_l"] * lv + item_stat("as")
 	attack_range = bs["range"]
-	move_speed = bs["ms"] + item_stat("ms") + role_curve("ms")
+	move_speed = bs["ms"] + float(mods.get("ms", 0.0)) + item_stat("ms") + role_curve("ms")
 	crit = minf(1.0, item_stat("crit"))
 	lifesteal = item_stat("lifesteal")
 	magic_pen = minf(0.6, item_stat("mpen"))
@@ -428,6 +442,7 @@ func attack_bonus(t) -> float:
 				extra += 35.0 + 8.0 * level + 0.6 * get_ad()
 				game.fx.impact(t.flat_pos() + Vector3(0, 1.3, 0), Color(1, 0.6, 0.2), 1.4)
 				Global.sound("gun", t.flat_pos(), 0.0, 0.05)
+	extra += Kits.attack_bonus(self, t)
 	if item_passives.has("charged") and game.time < charged_t:
 		# Charged Edge (Stormbreaker Blade)
 		charged_t = -100.0
@@ -541,6 +556,9 @@ func passive_mult(t) -> float:
 ## Multiplier on damage this Protector takes (role curve "def", Arcanist Warden).
 func defense_mult() -> float:
 	var m := role_curve("def")
+	# Rhogar: Unyielding
+	if pid == "rhogar":
+		m *= 1.0 - minf(0.3, (1.0 - hp_ratio()) * 0.4)
 	if role == "arcanist":
 		var mins := phase_minutes()
 		if mins >= 3.0 and mins < 7.0 and _near_allied_tower():
@@ -558,6 +576,7 @@ func passive_stacks() -> int:
 		"grit": return p_count
 		"solis": return p_count
 		"lyra": return p_count
+		"azhar", "kaelen": return p_count
 		"brakka": return int(ceil(p_t)) if p_t > 0.0 else -1
 	return -1
 
@@ -578,6 +597,9 @@ func _on_attack_landed(t, dealt: float, is_crit: bool) -> void:
 	if t == null or not is_instance_valid(t):
 		return
 	_item_on_hit(t)
+	Kits.on_attack(self, t, dealt)
+	if is_instance_valid(t):
+		Themes.attack_fx(self, t)
 	match pid:
 		"morwen":
 			if not t.dead and t.has_meta("hex_t") and game.time < float(t.get_meta("hex_t")):
@@ -643,6 +665,7 @@ func get_ms() -> float:
 
 func _passive_tick(delta: float) -> void:
 	_item_tick(delta)
+	Kits.tick(self, delta)
 	if role == "stalker":
 		jungle_t -= delta
 		if jungle_t <= 0.0:
@@ -802,11 +825,52 @@ func cmd_recall() -> void:
 	Global.sound("recall", flat_pos(), -2.0)
 
 func ability(slot: int) -> Dictionary:
-	return abilities[slot]
+	var a: Dictionary = abilities[slot]
+	if form == 1 and a.has("alt"):
+		a = a["alt"]
+	if recast_left[slot] > 0 and a.has("stages"):
+		var st: Array = a["stages"]
+		a = st[clampi(recast_stage[slot] - 1, 0, st.size() - 1)]
+	return a
+
+## v1.4: the ability that sets the cooldown (the stance version, not a recast stage).
+func base_ability(slot: int) -> Dictionary:
+	var a: Dictionary = abilities[slot]
+	if form == 1 and a.has("alt"):
+		a = a["alt"]
+	return a
+
+## v1.4: a recast window is open (the next cast is free and the cooldown has not started).
+func in_recast(slot: int) -> bool:
+	return recast_left[slot] > 0
+
+## v1.4: close a recast window and start the cooldown.
+func end_recast(slot: int) -> void:
+	recast_left[slot] = 0
+	recast_stage[slot] = 0
+	ability_cd[slot] = ability_cooldown(slot, maxi(1, ability_ranks[slot])) * cd_scale[slot]
+	cd_scale[slot] = 1.0
+
+## v1.4: cut the cooldown of the ability `a` by `frac` (once per cast when `once`).
+func refund_cd_for(a: Dictionary, frac: float, once := false) -> void:
+	for s in 4:
+		if ability(s)["name"] != a["name"] and base_ability(s)["name"] != a["name"]:
+			continue
+		if once:
+			if int(refund_serial.get(s, -1)) == cast_serial:
+				return
+			refund_serial[s] = cast_serial
+		if casting == s or recast_left[s] > 0:
+			cd_scale[s] *= 1.0 - frac
+		elif ability_cd[s] > 0.0:
+			ability_cd[s] *= 1.0 - frac
+		return
 
 func ability_mana(slot: int) -> float:
+	if recast_left[slot] > 0:
+		return 0.0
 	var r: int = maxi(1, ability_ranks[slot])
-	return float(Abilities.val(abilities[slot], "mana", r, 0.0))
+	return float(Abilities.val(base_ability(slot), "mana", r, 0.0))
 
 func can_cast(slot: int) -> bool:
 	return not dead and can_act() and silence_t <= 0.0 and taunt_t <= 0.0 and not dashing and ability_ranks[slot] > 0 and ability_cd[slot] <= 0.0 and mana >= ability_mana(slot)
@@ -821,7 +885,15 @@ func cmd_cast(slot: int, aim: Vector3, tgt = null) -> bool:
 	var old_amp := p_amp_t
 	if pid == "solis" and p_count >= 3:
 		p_amp_t = game.time + 3.2
-	if not Abilities.cast(self, slot, aim, tgt):
+	var recasting: bool = recast_left[slot] > 0
+	var a_now: Dictionary = ability(slot)
+	if not recasting:
+		cd_scale[slot] = 1.0
+	casting = slot
+	cast_serial += 1
+	var ok: bool = Abilities.cast(self, slot, aim, tgt)
+	casting = -1
+	if not ok:
 		p_amp_t = old_amp
 		return false
 	if pid == "solis":
@@ -833,13 +905,26 @@ func cmd_cast(slot: int, aim: Vector3, tgt = null) -> bool:
 	cancel_recall()
 	reveal_t = game.time
 	mana -= cost
-	ability_cd[slot] = ability_cooldown(slot, ability_ranks[slot])
+	# v1.4 recasts: the cooldown starts after the last cast (or when the window runs out)
+	if recasting:
+		recast_left[slot] -= 1
+		recast_stage[slot] += 1
+		if recast_left[slot] <= 0:
+			end_recast(slot)
+	elif a_now.has("recast"):
+		recast_left[slot] = int(a_now["recast"])
+		recast_stage[slot] = 1
+		recast_t[slot] = float(a_now.get("recast_window", 3.0))
+	else:
+		ability_cd[slot] = ability_cooldown(slot, ability_ranks[slot]) * cd_scale[slot]
+		cd_scale[slot] = 1.0
 	on_cast(slot)
+	Kits.on_cast(self, slot)
 	return true
 
 ## Cooldown after cooldown reduction. v0.3: basic skills 20% shorter, ultimates 45% shorter.
 func ability_cooldown(slot: int, rank: int) -> float:
-	var base := float(Abilities.val(abilities[slot], "cd", rank, 5.0))
+	var base := float(Abilities.val(base_ability(slot), "cd", rank, 5.0))
 	return base * (1.0 - get_cdr()) * (0.55 if slot == 3 else 0.8)
 
 func cmd_spell(i: int, aim: Vector3) -> bool:
@@ -1078,7 +1163,12 @@ func skin_id_now() -> String:
 
 ## Colour of this Protector's ability effects (the skin's colour when it has one).
 func fx_col() -> Color:
-	return skin.get("fx", pdata["accent"])
+	if skin.has("fx"):
+		return skin["fx"]
+	# v1.5: every Protector has its own vivid effect colour (one per stance for Ysolde)
+	if pdata.has("stance_fx"):
+		return pdata["stance_fx"][form]
+	return pdata.get("fx", pdata["accent"])
 
 ## Swap to another skin (Test Mode / admin skin switcher).
 func set_skin(id: String) -> void:
@@ -1095,7 +1185,7 @@ func _build_model() -> void:
 			tr.queue_free()
 	trails.clear()
 	model = Models.hero(pdata, team, skin)
-	model.scale = Vector3.ONE * 1.5   # v1.0: bigger, easier to read Protectors
+	model.scale = Vector3.ONE * 1.5 * float(pdata.get("size", 1.0))   # v1.0: bigger, easier to read (v1.5: giants are bigger)
 	add_child(model)
 	_body_checked = false
 	parts.clear()

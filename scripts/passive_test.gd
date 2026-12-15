@@ -28,6 +28,7 @@ func _target() -> Hero:
 	d.hp = d.max_hp
 	d.armor = 0.0
 	d.mr = 0.0
+	d.curve_t = 1.0e9   # v1.4: keep the test health (no role-curve refresh)
 	d.hp_regen = 0.0
 	return d
 
@@ -232,6 +233,9 @@ func _process(delta: float) -> void:
 	_check(pr.guide == null and not game.player.guided and pr.panel.visible, "Try it yourself hands control back to the player")
 	await _v12_checks()
 	await _v13_checks()
+	await _v14_checks()
+	await _v15_checks()
+	await _v15b_checks()
 	print("[passivetest] done, %d failure(s)" % fails.size())
 	get_tree().quit()
 
@@ -427,3 +431,326 @@ func _v13_checks() -> void:
 	s.sell(0)
 	_check(absf(s.gold - 240.0) < 0.5 and s.items.is_empty(), "selling refunds 60%")
 	_remove([s])
+
+# ------------------------------------------------------------------ v1.4 checks (advanced Protectors)
+func _wait(t: float) -> void:
+	await get_tree().create_timer(t).timeout
+
+func _ready_hero(id: String, pos: Vector3) -> Hero:
+	var h := _make(id, 0, pos)
+	h.level = 12
+	h.ability_ranks = [4, 4, 4, 3]
+	h.recalc(true)
+	h.mana = 9999.0
+	return h
+
+## A free spot with a wall `gap` metres away along the returned direction.
+func _spot_near_wall(gap: float) -> Array:
+	for r in range(4, 60, 2):
+		for k in 16:
+			var p := spot + Vector3(cos(k * TAU / 16.0), 0, sin(k * TAU / 16.0)) * float(r)
+			if game.nav.is_solid(p):
+				continue
+			for j in 8:
+				var d := Vector3(cos(j * TAU / 8.0), 0, sin(j * TAU / 8.0))
+				var ok := true
+				for s in range(0, 7):
+					if game.nav.is_solid(p - d * float(s)):
+						ok = false
+				if ok and game.nav.is_solid(p + d * gap) and not game.nav.is_solid(p + d * (gap - 1.0)):
+					return [p, d]
+	return []
+
+func _v14_checks() -> void:
+	# data: 20 Protectors, 5 per role, difficulty + ratings, the 8 originals are 1-3 stars and the new ones 3-5
+	var data_ok: bool = Protectors.LIST.size() == 20
+	var originals := ["brakka", "kaida", "morwen", "solis", "vex", "thorne", "lyra", "grit"]
+	for role in Global.ROLES:
+		if Protectors.for_role_sorted(role, true).size() != 5:
+			data_ok = false
+	for id in Protectors.LIST:
+		var pd: Dictionary = Protectors.LIST[id]
+		var d: int = int(pd.get("difficulty", 0))
+		var r: Dictionary = pd.get("rating", {})
+		if d < 1 or d > 5 or r.size() != 4 or (id in originals and d > 3) or (not id in originals and d < 3):
+			data_ok = false
+			print("[passivetest] bad difficulty/rating: ", id)
+		if Items.build_for(id, pd["role"]).size() != 6 or Skins.for_hero(id).is_empty():
+			data_ok = false
+			print("[passivetest] missing build or skin: ", id)
+		var names: Array = [pd["passive"]["name"]]
+		for a in pd["abilities"]:
+			names.append(a["name"])
+			if a.has("alt"):
+				names.append(a["alt"]["name"])
+			for st in a.get("stages", []):
+				names.append(st["name"])
+		for n in names:
+			if not Icons.has_icon("ab:" + str(n)):
+				data_ok = false
+				print("[passivetest] missing icon: ", n)
+	_check(data_ok, "20 Protectors (5 per role) with difficulty, ratings, builds, skins and icons")
+
+	# recast: Lirael's Dance Step dashes 3 times, then the cooldown starts
+	var li := _ready_hero("lirael", spot)
+	li.cmd_cast(1, li.flat_pos() + Vector3(6, 0, 0))
+	var open1: bool = li.in_recast(1) and li.ability_cd[1] <= 0.0
+	var casts := 1
+	for k in 2:
+		await _wait(0.5)
+		if li.cmd_cast(1, li.flat_pos() + Vector3(0, 0, 6 if k == 0 else -6)):
+			casts += 1
+	_check(open1 and casts == 3 and not li.in_recast(1) and li.ability_cd[1] > 0.0, "recast: Dance Step dashes 3 times before its cooldown starts")
+	await _wait(0.4)
+	# a recast window that runs out starts the cooldown
+	li.ability_cd[1] = 0.0
+	li.cmd_cast(1, li.flat_pos() + Vector3(5, 0, 0))
+	await _wait(4.4)
+	_check(not li.in_recast(1) and li.ability_cd[1] > 0.0, "an unused recast window closes and starts the cooldown")
+	_remove([li])
+
+	# stance: Ysolde's Q/E/R change, a shield on switching; Faen's Blade Form is melee
+	var ys := _ready_hero("ysolde", spot)
+	var q0: String = ys.ability(0)["name"]
+	ys.cmd_cast(1, ys.flat_pos())
+	_check(q0 == "Gale Slash" and ys.ability(0)["name"] == "Sundering Blow" and ys.ability(3)["name"] == "Earthsplitter" and ys.shield_total() > 0.0 and ys.get_armor() > ys.armor + 15.0, "stance: Ysolde switches to Iron Stance (new skills, shield, armor)")
+	_remove([ys])
+	var fa := _ready_hero("faen", spot)
+	var bow_rng: float = fa.get_range()
+	fa.cmd_cast(1, fa.flat_pos())
+	_check(bow_rng > 9.0 and fa.get_range() < 4.0 and not fa.ranged and fa.ability(0)["type"] == "dash", "stance: Faen's Blade Form is melee with new skills")
+	_remove([fa])
+
+	# knockback and wall stun: Rhogar's Hurl
+	var rh := _ready_hero("rhogar", spot)
+	var t1 := _target()
+	t1.position = rh.position + Vector3(2.0, 0, 0)
+	var p0: Vector3 = t1.flat_pos()
+	rh.cmd_cast(2, t1.flat_pos())
+	await _wait(1.1)   # v1.5: 0.45 s wind-up, then the throw
+	_check(t1.flat_pos().distance_to(p0) > 3.5, "knockback: Hurl throws the enemy %.1f m" % t1.flat_pos().distance_to(p0))
+	var w: Array = _spot_near_wall(3.0)
+	if w.is_empty():
+		_check(false, "found a wall for the wall-stun test")
+	else:
+		t1.stun_t = 0.0
+		t1.cc_shield_t = 0.0
+		t1.teleport(w[0])
+		rh.teleport(w[0] - w[1] * 2.0)
+		rh.ability_cd[2] = 0.0
+		rh.cmd_cast(2, w[0])
+		await _wait(1.0)   # v1.5: Hurl winds up for 0.45 s first
+		_check(t1.stun_t > 0.3, "wall stun: an enemy thrown into a wall is stunned")
+	_remove([rh, t1])
+
+	# Selka: Eclipse Rush on a marked enemy is ready again at once
+	var se := _ready_hero("selka", spot)
+	var t2 := _target()
+	t2.position = se.position + Vector3(3.0, 0, 0)
+	se.cmd_cast(0, t2.flat_pos())
+	await _wait(0.4)   # v1.5: Moon Disc is a projectile now
+	var marked: bool = t2.has_meta("moon_t")
+	se.cmd_cast(3, t2.flat_pos(), t2)
+	await _wait(0.7)
+	var reset_ok: bool = se.ability_cd[3] <= 0.01
+	se.cmd_cast(3, t2.flat_pos(), t2)
+	await _wait(0.7)
+	_check(marked and reset_ok and se.ability_cd[3] > 1.0, "Selka: Eclipse Rush resets on a Moon Mark, and not without one")
+	_remove([se, t2])
+
+	# Veyl: a rune trap goes off under an enemy; 3 Rune Marks root
+	var ve := _ready_hero("veyl", spot)
+	var t3 := _target()
+	t3.position = ve.position + Vector3(8.0, 0, 0)
+	var hp3: float = t3.hp
+	ve.cmd_cast(0, t3.flat_pos())
+	await _wait(0.8)
+	var trap_ok: bool = t3.hp < hp3 and ve.kit["traps"].is_empty()
+	ve.ability_cd[2] = 0.0
+	ve.cmd_cast(2, t3.flat_pos())
+	await _wait(0.5)
+	t3.root_t = 0.0
+	t3.cc_shield_t = 0.0
+	ve.ability_cd[0] = 0.0
+	ve.cmd_cast(0, t3.flat_pos())
+	await _wait(0.8)
+	_check(trap_ok and t3.root_t > 0.0, "Veyl: Rune Trap explodes under an enemy and the 3rd Rune Mark roots")
+	# Grand Board: an enemy that leaves is thrown back in and stunned
+	t3.stun_t = 0.0
+	t3.root_t = 0.0
+	t3.cc_shield_t = 0.0
+	ve.cmd_cast(3, t3.flat_pos())
+	var centre: Vector3 = ve.kit["cage"]["pos"] if ve.kit.has("cage") else t3.flat_pos()
+	await _wait(0.2)
+	t3.teleport(game.nav.nearest_free(centre + Vector3(9.5, 0, 0)))
+	t3.position = centre + Vector3(7.8, 0, 0)
+	await _wait(0.3)
+	_check(ve.kit.has("cage") and t3.flat_pos().distance_to(centre) < 7.6 and t3.stun_t > 0.0, "Veyl: the Grand Board throws an escaping enemy back and stuns them")
+	_remove([ve, t3])
+
+	# Corsa: Tidal Voyage carries the enemy and stuns them at the end
+	var co := _ready_hero("corsa", spot)
+	var t4 := _target()
+	var dirc := Vector3(1, 0, 0)
+	for j in 8:
+		var dd := Vector3(cos(j * TAU / 8.0), 0, sin(j * TAU / 8.0))
+		if game.nav.last_free_along(spot, spot + dd * 20.0).distance_to(spot) > 18.0:
+			dirc = dd
+			break
+	t4.position = co.position + dirc * 3.0
+	var p4: Vector3 = t4.flat_pos()
+	co.cmd_cast(3, co.flat_pos() + dirc * 20.0)
+	await _wait(1.4)
+	_check(t4.flat_pos().distance_to(p4) > 8.0 and t4.stun_t > 0.0, "Corsa: Tidal Voyage sweeps the enemy along (%.1f m) and stuns them" % t4.flat_pos().distance_to(p4))
+	_remove([co, t4])
+
+	# Ryn: Thousand Cuts makes Ryn untargetable and slashes the target
+	var ry := _ready_hero("ryn", spot)
+	var t5 := _target()
+	t5.position = ry.position + Vector3(4.0, 0, 0)
+	var hp5: float = t5.hp
+	ry.cmd_cast(3, t5.flat_pos(), t5)
+	await _wait(0.3)
+	var untarg: bool = ry.untargetable
+	await _wait(1.2)
+	_check(untarg and not ry.untargetable and t5.hp < hp5, "Ryn: Thousand Cuts is untargetable and hits the target")
+	_remove([ry, t5])
+
+	# Kestrel: Far Sight - a far hit deals more than a close one
+	var ke := _ready_hero("kestrel", spot)
+	var t6 := _target()
+	var a0: Dictionary = ke.ability(0)
+	t6.position = ke.position + Vector3(3.0, 0, 0)
+	var hp6: float = t6.hp
+	Abilities.hit(ke, a0, 4, t6)
+	var near_dmg: float = hp6 - t6.hp
+	t6.position = ke.position + Vector3(20.0, 0, 0)
+	hp6 = t6.hp
+	Abilities.hit(ke, a0, 4, t6)
+	var far_dmg: float = hp6 - t6.hp
+	_check(far_dmg > near_dmg * 1.25, "Kestrel: Far Sight hits harder from far away (%d vs %d)" % [far_dmg, near_dmg])
+	_remove([ke, t6])
+
+	# Azhar: Ascend grows the dragon, adds range and splash
+	var az := _ready_hero("azhar", spot)
+	await _wait(0.2)
+	var rng0: float = az.get_range()
+	var sc0: Vector3 = az._base_scale
+	az.cmd_cast(3, az.flat_pos() + Vector3(6, 0, 0))
+	await _wait(0.2)
+	_check(az.get_range() > rng0 + 1.5 and az._base_scale.x > sc0.x * 1.2 and az.b("splash") > 0.0 and az.ability_cd[3] > 1.0, "Azhar: Dragon Ascent flies off as a bigger dragon with range and splash")
+	_remove([az])
+
+	# Lirael: Petal Fan comes back and hits again
+	var l2 := _ready_hero("lirael", spot)
+	var t7 := _target()
+	t7.position = l2.position + Vector3(6.0, 0, 0)
+	var hp7: float = t7.hp
+	l2.cmd_cast(0, l2.flat_pos() + Vector3(10, 0, 0))
+	await _wait(0.4)
+	var one: float = hp7 - t7.hp
+	await _wait(1.0)
+	_check(one > 0.0 and hp7 - t7.hp > one * 1.6, "Lirael: Petal Fan hits on the way out and on the way back")
+	_remove([l2, t7])
+
+	# Kaelen: light and fast, four movement skills (vault, dash x2, lunge, and the ultimate's thrust)
+	var ka := _ready_hero("kaelen", spot)
+	var kt: Array = []
+	for s in 3:
+		kt.append(str(ka.ability(s)["type"]))
+	var k0: Vector3 = ka.flat_pos()
+	ka.cmd_cast(1, k0 + Vector3(6, 0, 0))
+	await _wait(0.4)
+	var k1: Vector3 = ka.flat_pos()
+	ka.cmd_cast(1, k1 + Vector3(6, 0, 0))
+	await _wait(0.4)
+	_check(kt == ["leap", "dash", "target_dash"] and str(ka.ability(3)["stages"][0]["type"]) == "dash" and k1.distance_to(k0) > 4.0 and ka.flat_pos().distance_to(k1) > 4.0,
+		"Kaelen: four movement skills, Wind Step dashes twice")
+	_remove([ka])
+
+## v1.5: heavy clash Protectors, flex roles, per-Protector effect colours.
+func _v15_checks() -> void:
+	var spot: Vector3 = game.nav.nearest_free(Vector3(-30, 0, -4))
+	# Rhogar is a slow, tough giant that cannot be knocked back
+	var rh := _ready_hero("rhogar", spot)
+	var br := _ready_hero("brakka", spot + Vector3(0, 0, 6))
+	_check(rh.model.scale.x > br.model.scale.x * 1.2 and rh.move_speed < br.move_speed and rh.armor > br.armor - 30.0 and rh.max_hp > br.max_hp - 400.0,
+		"Rhogar is a big, slow giant (size %.2f vs %.2f, speed %.1f vs %.1f)" % [rh.model.scale.x, br.model.scale.x, rh.move_speed, br.move_speed])
+	var p0: Vector3 = rh.flat_pos()
+	Kits.knockback(br, rh, Vector3(1, 0, 0), 5.0, 1.0)
+	await _wait(0.5)
+	_check(rh.flat_pos().distance_to(p0) < 0.5, "Rhogar is too heavy to be knocked back")
+	_remove([rh, br])
+	# flex roles: Corsa can jungle (Smite, jungle build), Kaida can jungle, Thorne and Kaelen can play Clash
+	var flex_ok := "corsa" in Protectors.for_role("stalker") and "kaida" in Protectors.for_role("stalker") \
+		and "thorne" in Protectors.for_role("vanguard") and not "kaelen" in Protectors.for_role("vanguard") \
+		and not "corsa" in Protectors.for_role_sorted("stalker", true)
+	var co := Hero.new()
+	co.init_hero(game, 0, "corsa", "jungle", "", "stalker")
+	flex_ok = flex_ok and co.role == "stalker" and "smite" in co.spells and Items.build_for("corsa", "stalker")[0] == "ironbark_talon"
+	co.free()
+	_check(flex_ok, "flex roles: Corsa jungles with Smite and a jungle build")
+	# Corsa's Tidal Voyage carries her much further (gank another lane)
+	var tv: Dictionary = Protectors.LIST["corsa"]["abilities"][3]
+	_check(float(tv.get("dist", 0.0)) >= 30.0, "Tidal Voyage rides %.0f m" % float(tv.get("dist", 0.0)))
+	# every Protector has its own effect colour; Ysolde's changes with her stance
+	var cols := {}
+	for id in ["kaida", "brakka", "rhogar", "corsa"]:
+		var h := _make(id, 0, spot)
+		cols[str(h.fx_col())] = true
+		_remove([h])
+	var ys := _ready_hero("ysolde", spot)
+	var c0: Color = ys.fx_col()
+	ys.cmd_cast(1, ys.flat_pos())
+	_check(cols.size() == 4 and ys.fx_col() != c0, "effect colours: each clash Protector has its own, Ysolde's follows her stance")
+	# themed effects actually spawn something (Rhogar Overrun, Corsa wave, Ysolde petals)
+	var before: int = game.fx.get_child_count()
+	var r2 := _ready_hero("rhogar", spot)
+	r2.cmd_cast(0, r2.flat_pos() + Vector3(6, 0, 0))
+	await _wait(0.3)
+	_check(game.fx.get_child_count() > before + 10, "Overrun leaves cracks, dust and rocks (%d effects)" % (game.fx.get_child_count() - before))
+	_remove([ys, r2])
+
+## v1.5b: reworked kits (ammo, backward hop, refunds, flex picks).
+func _v15b_checks() -> void:
+	var spot: Vector3 = game.nav.nearest_free(Vector3(-30, 0, -4))
+	# Azhar: ammo loads 3 shots that add damage to basic attacks; types stack on one attack
+	var az := _ready_hero("azhar", spot)
+	var t1 := _target()
+	t1.position = az.position + Vector3(4.0, 0, 0)
+	var plain: float = Kits._use_ammo(az, t1)
+	az.cmd_cast(0, t1.flat_pos())
+	az.cmd_cast(1, t1.flat_pos())
+	var both: float = Kits._use_ammo(az, t1)
+	var left: int = int(az.kit["ammo"]["Fire Rounds"]["left"])
+	Kits._use_ammo(az, t1)
+	Kits._use_ammo(az, t1)
+	_check(plain == 0.0 and both > 0.0 and left == 2 and az.kit["ammo"].is_empty() and not t1.slows.is_empty(), "Azhar: ammo adds damage to 3 attacks, Fire and Ash rounds stack")
+	_remove([az, t1])
+	# Kestrel: Recoil Hop goes AWAY from the aim
+	var ks := _ready_hero("kestrel", spot)
+	var p0: Vector3 = ks.flat_pos()
+	ks.cmd_cast(1, p0 + Vector3(6, 0, 0))
+	await _wait(0.5)
+	_check(ks.flat_pos().x < p0.x - 3.0, "Kestrel: Recoil Hop hops backward")
+	_remove([ks])
+	# Ryn: Phase Cut refunds on any enemy; Rift Step dashes twice
+	var ry := _ready_hero("ryn", spot)
+	var t2 := _target()
+	t2.position = ry.position + Vector3(3.0, 0, 0)
+	var full: float = ry.ability_cooldown(0, 4)
+	ry.cmd_cast(0, t2.flat_pos())
+	await _wait(0.4)
+	_check(ry.ability_cd[0] < full * 0.5 and int(ry.ability(1).get("recast", 0)) == 1, "Ryn: Phase Cut refunds 60%% on a hit, Rift Step has 2 dashes (cd %.1f of %.1f)" % [ry.ability_cd[0], full])
+	_remove([ry, t2])
+	# Veyl's Checkline stuns; Selka's ultimate is a dash
+	_check(Protectors.LIST["veyl"]["abilities"][2].has("stun") and str(Protectors.LIST["selka"]["abilities"][3]["type"]) == "dash" and str(Protectors.LIST["selka"]["abilities"][0]["type"]) == "projectile",
+		"Veyl's Checkline stuns, Selka has a ranged Q and a dash ultimate")
+	# flex: Faen can jungle (keeps his bow), Kestrel can play Gold Lane; Kaelen stays a Stalker
+	var fa := Hero.new()
+	fa.init_hero(game, 0, "faen", "jungle", "", "stalker")
+	var faen_ok: bool = fa.role == "stalker" and "smite" in fa.spells and fa.ranged and fa.attack_range > 8.0
+	fa.free()
+	_check(faen_ok and "kestrel" in Protectors.for_role("ranger") and not "kaelen" in Protectors.for_role("vanguard"), "flex: Faen jungles with his bow, Kestrel can play Gold Lane, Kaelen is Stalker only")
+	# Gold Lane Protectors hit harder with basic attacks than before
+	_check(float(Protectors.LIST["lyra"]["mods"].get("ad", 0.0)) > 0.0 and float(Protectors.LIST["azhar"]["mods"]["ad"]) >= 7.0, "Gold Lane: more attack damage, less skill damage")

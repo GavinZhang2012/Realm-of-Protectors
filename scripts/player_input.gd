@@ -304,7 +304,7 @@ func _start_aim(slot: int) -> void:
 		game.hud.announce("Not enough mana", Color(0.5, 0.7, 1.0), 0.8)
 		return
 	var t: String = p.ability(slot)["type"]
-	if t in ["buff", "aoe_self"] or Global.cast_mode == 1:
+	if t in ["buff", "aoe_self", "stance", "transform", "return_mark", "ammo"] or Global.cast_mode == 1:
 		_cast(slot)
 		return
 	aiming = slot
@@ -326,11 +326,11 @@ func _cast(slot: int) -> void:
 	var tgt = hovered if hovered != null else game.unit_at_screen(mp, p.team, 10.0)
 	var a: Dictionary = p.ability(slot)
 	# v1.0: target abilities on an enemy out of range: walk there, then cast (like a normal attack)
-	if a["type"] in ["target", "target_dash"] and tgt != null and is_instance_valid(tgt) and not tgt.structure \
+	if a["type"] in ["target", "target_dash", "flurry"] and tgt != null and is_instance_valid(tgt) and not tgt.structure \
 			and (not a.get("heroes_only", false) or tgt.kind == "hero") and p.edge_dist(tgt) > float(a.get("range", 0.0)):
 		p.queue_cast(slot, tgt)
 		game.fx.click_marker(tgt.flat_pos(), true)
 		return
 	if not p.cmd_cast(slot, aim_point(), tgt):
-		if a["type"] in ["target", "target_dash"]:
+		if a["type"] in ["target", "target_dash", "flurry"]:
 			game.hud.announce("Aim it on an enemy", Color(1, 0.7, 0.4), 0.8)

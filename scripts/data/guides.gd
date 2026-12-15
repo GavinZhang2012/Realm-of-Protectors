@@ -150,4 +150,185 @@ const LIST := {
 				"steps": [["approach", 7.0], ["attack", 1], ["cast", 2, "away"], ["wait", 0.4], ["low", 0.35], ["cast", 3], ["wait", 0.8]]},
 		],
 	},
+	# ================================================================ v1.4 advanced Protectors
+	"rhogar": {
+		"how": "Get between the enemy and a wall, then throw them into it. Wall stuns win fights.",
+		"passive": "Unyielding gets stronger as you get lower, so don't panic at half health. You are tougher than you look.",
+		"tips": [
+			"Overrun pushes enemies aside. Use it to get through minions or to scatter a group.",
+			"War Banner buffs your whole team nearby. Plant it right before a fight starts.",
+			"Hurl is your key skill: aim so the enemy flies INTO a wall for a 1.5 s stun.",
+			"Conqueror's Charge launches one Protector 8 m. Charge from the open side so they hit a wall, or throw them back into your team."],
+		"combos": [
+			{"name": "Wall slam", "desc": "Overrun in, Hurl them backwards, then charge with the ultimate while they are stunned.",
+				"steps": [["approach", 8.0], ["cast", 0], ["wait", 0.4], ["cast", 2], ["wait", 0.5], ["cast", 3], ["attack", 2]]},
+			{"name": "Team buff", "desc": "War Banner first, then walk in and Hurl the enemy to your allies.",
+				"steps": [["approach", 6.0], ["cast", 1], ["approach", 3.0], ["cast", 2], ["attack", 2]]},
+		],
+	},
+	"corsa": {
+		"how": "Start fights by sweeping the enemy team along with Tidal Voyage, then hold them with your anchor.",
+		"passive": "Every ability loads an Undertow wave into your next attack. Cast, attack, cast, attack: you'll hit the whole group.",
+		"tips": [
+			"Anchor Guard is TWO skills: first a shield, then RECAST (press it again) to swing the anchor and knock enemies back.",
+			"Riptide Leap goes over walls. Use it to jump onto the backline.",
+			"Breaker Charge pushes the first Protector 5 m further. Charge them into a wall for a stun.",
+			"Tidal Voyage carries every enemy it touches. Ride it toward your tower or your team, or into a wall for an extra second of stun."],
+		"combos": [
+			{"name": "Shipwreck", "desc": "Ride the wave through them, leap on the drop point, then guard and swing the anchor.",
+				"steps": [["approach", 10.0], ["cast", 3], ["wait", 1.3], ["cast", 1], ["wait", 0.9], ["cast", 0, "self"], ["wait", 0.3], ["cast", 0], ["attack", 2]]},
+			{"name": "Breaker", "desc": "Breaker Charge, attack with the Undertow wave, then guard against their reply.",
+				"steps": [["approach", 8.0], ["cast", 2], ["wait", 0.5], ["attack", 1], ["cast", 0, "self"], ["attack", 1], ["cast", 0]]},
+		],
+	},
+	"ysolde": {
+		"how": "Dance between two stances: Swift to chase and burst, Iron to tank and stun. Every switch gives a shield and a strong attack.",
+		"passive": "Switching stance (W) is free and has a 3 s cooldown. Switch often: each switch gives a shield and an empowered attack.",
+		"tips": [
+			"Swift Q dashes twice. Iron Q is a short-range STUN. Learn both!",
+			"Switch Stance changes Q, E and R. Look at your ability icons: they change too.",
+			"Swift E knocks up around you. Iron E slows and gives 25% damage reduction.",
+			"Swift R flashes to a low enemy to finish them. Iron R is an Unstoppable leap that knocks up a group."],
+		"combos": [
+			{"name": "Stance dance", "desc": "Swift dash in twice, switch to Iron (shield + strong hit), stun with Iron Q, then Iron Whirl.",
+				"steps": [["approach", 9.0], ["cast", 0], ["wait", 0.3], ["cast", 0], ["wait", 0.3], ["cast", 1, "self"], ["attack", 1], ["cast", 0], ["cast", 2], ["attack", 2]]},
+			{"name": "Finisher", "desc": "Rising Cut to knock up, attack, then Blade Tempest when they are low.",
+				"steps": [["approach", 3.0], ["cast", 2], ["attack", 2], ["low", 0.35], ["cast", 3], ["attack", 1]]},
+		],
+	},
+	"veyl": {
+		"how": "Cover the ground in rune traps, stun enemies with Checkline, and lock them inside the Grand Board.",
+		"passive": "Every ability hit adds a Rune Mark. The 3rd one explodes and roots, so land three hits quickly.",
+		"tips": [
+			"Rune Trap lasts 6 s and you can have 3. Put them where enemies will walk: in brush, on escape paths.",
+			"Castling teleports you to your newest rune and blows it up. It is also your escape.",
+			"Checkline goes through every enemy and STUNS them all for 0.75 s. Aim along a line of enemies.",
+			"Grand Board traps enemy Protectors for 5 s. Stand inside it yourself: your cooldowns run twice as fast."],
+		"combos": [
+			{"name": "Checkmate", "desc": "Trap, stun with Checkline (the trap goes off), then lock them in the Grand Board and keep trapping.",
+				"steps": [["approach", 12.0], ["cast", 0], ["wait", 0.5], ["cast", 2], ["wait", 0.5], ["cast", 3], ["wait", 0.6], ["cast", 0], ["wait", 0.8]]},
+			{"name": "Castling", "desc": "Put a rune next to them, then Castling onto it for an instant explosion.",
+				"steps": [["approach", 12.0], ["cast", 0], ["wait", 0.3], ["cast", 1], ["attack", 2]]},
+		],
+	},
+	"lirael": {
+		"how": "Keep moving. Dash around enemies, cut them with Petal Fan, and heal off every hit.",
+		"passive": "Every ability hit on a Protector heals you and cuts Dance Step's cooldown. More hits = more dashes = more healing.",
+		"tips": [
+			"Petal Fan comes back to you. Stand so it hits on the way out AND on the way back.",
+			"Dance Step dashes 3 times within 3 s and has a short cooldown that every hit cuts further. Keep moving and keep hitting: you can fight for a long time.",
+			"Moonlit Bloom stuns after 0.8 s. Cast it where the enemy will be, not where they are.",
+			"Petal Storm follows you for 5 s and doubles your cooldown speed. Dance through the enemy team while it is on."],
+		"combos": [
+			{"name": "Petal dance", "desc": "Fan, dash in, Bloom, dash through, then the Petal Storm.",
+				"steps": [["approach", 10.0], ["cast", 0], ["cast", 1], ["wait", 0.3], ["cast", 2], ["wait", 0.9], ["cast", 3], ["cast", 1], ["wait", 0.3], ["cast", 0], ["cast", 1]]},
+			{"name": "Poke and run", "desc": "Throw Petal Fan, then dash away while it flies back.",
+				"steps": [["approach", 11.0], ["cast", 0], ["wait", 0.2], ["cast", 1, "away"], ["wait", 1.0]]},
+		],
+	},
+	"kestrel": {
+		"how": "Stay VERY far away. Your abilities hit 35% harder and come back faster from long range. Hop back whenever someone gets close.",
+		"passive": "Far Sight rewards distance: hit from at least 65% of the ability's range for +35% damage and a 30% cooldown refund.",
+		"tips": [
+			"Needle Ray is thin and fast. Aim at slow targets, or at enemies who are pulled or stunned.",
+			"Recoil Hop jumps AWAY from where you aim. Aim at the enemy chasing you and you hop out of reach.",
+			"Gravity Well pulls enemies together. Follow it with Starpiercer down the middle.",
+			"Starpiercer fires 3 times within 8 s across the map. Use it to finish runners or to hit a whole team in a lane."],
+		"combos": [
+			{"name": "Gravity snipe", "desc": "Pull them together with Gravity Well, then fire Starpiercer and Needle Ray from far away.",
+				"steps": [["approach", 15.0], ["cast", 2], ["wait", 0.8], ["cast", 3], ["wait", 0.5], ["cast", 3], ["cast", 0], ["wait", 0.5], ["cast", 3]]},
+			{"name": "Hop and shoot", "desc": "Someone is on you: Recoil Hop away, then Needle Ray them from the edge of your range.",
+				"steps": [["approach", 4.0], ["cast", 1], ["wait", 0.4], ["cast", 0], ["wait", 0.5]]},
+		],
+	},
+	"selka": {
+		"how": "Mark enemies with Moon Disc and your other skills, then dash through them with Eclipse Rush. Every marked enemy gives the dash back.",
+		"passive": "Lunar Mark: your abilities mark enemies for 5 s. Attacks pop marks for bonus damage, and Eclipse Rush through a marked enemy resets.",
+		"tips": [
+			"Moon Disc is thrown from range. Hit someone first to mark them from safety.",
+			"Moon Veil is a small shield and marks everyone around you. Use it in the middle of a group before Eclipse Rush.",
+			"Lunar Step marks every enemy you dash through.",
+			"Eclipse Rush is a dash. Through a marked enemy it is ready again at once: dash from mark to mark."],
+		"combos": [
+			{"name": "Moon chain", "desc": "Moon Disc to mark, Eclipse Rush through them (reset), Moon Veil, Eclipse Rush again.",
+				"steps": [["approach", 10.0], ["cast", 0], ["wait", 0.5], ["cast", 3], ["wait", 0.4], ["cast", 1], ["wait", 0.2], ["cast", 3], ["wait", 0.4]]},
+			{"name": "Step and pop", "desc": "Lunar Step through them to mark, then attack to pop the mark.",
+				"steps": [["approach", 6.0], ["cast", 2], ["wait", 0.4], ["attack", 2]]},
+		],
+	},
+	"kaelen": {
+		"how": "Never stand still. Vault, dash and lunge in and out of fights: you have four movement skills and you are light and fast.",
+		"passive": "Every 4th attack, and your first attack after Spear Vault, deals bonus damage and knocks the target up for a moment.",
+		"tips": [
+			"Spear Vault goes over walls and can be used twice. Vault in, then vault out.",
+			"Wind Step dashes twice, and a Protector hit refunds some of its cooldown. Use it to chase or to dodge.",
+			"Piercing Lunge jumps onto any enemy unit, even a minion or monster, so you can use it to escape too.",
+			"Whirlwind Spear makes you Unstoppable and fast. Press it again for Skyward Thrust, a long dash to finish or to leave."],
+		"combos": [
+			{"name": "Vault and lunge", "desc": "Spear Vault in, attack for the knock-up, Piercing Lunge, then Wind Step away.",
+				"steps": [["approach", 8.0], ["cast", 0], ["wait", 0.5], ["attack", 1], ["cast", 2], ["wait", 0.3], ["attack", 1], ["cast", 1], ["wait", 0.4]]},
+			{"name": "Storm and thrust", "desc": "Lunge in, spin with Whirlwind Spear, then finish with Skyward Thrust through them.",
+				"steps": [["approach", 7.0], ["cast", 2], ["wait", 0.3], ["cast", 3], ["wait", 1.6], ["cast", 3], ["wait", 0.6]]},
+		],
+	},
+	"ryn": {
+		"how": "Chain Phase Cuts: every hit (even on minions and monsters) gives most of the cooldown back. Build 3 Rift stacks on a Protector to burst them.",
+		"passive": "Riftcut: attacks and abilities on a Protector add Rift stacks. At 3 stacks they burst for 6% of the target's max health.",
+		"tips": [
+			"Phase Cut refunds 60% of its cooldown when it hits ANY enemy. Cut through camps and minion waves again and again.",
+			"Rift Step dashes twice. Use the first to go in, keep the second to get out.",
+			"Crescent Kick knocks up enemies in front of you. Use it right after a dash.",
+			"Thousand Cuts makes you untargetable. Use it to dodge a big ultimate and hit back at the same time."],
+		"combos": [
+			{"name": "Rift chain", "desc": "Phase Cut, Rift Step back through, Phase Cut again (refunded), kick.",
+				"steps": [["approach", 7.0], ["cast", 0], ["wait", 0.3], ["cast", 1], ["wait", 0.3], ["cast", 0], ["wait", 0.3], ["cast", 2], ["attack", 1]]},
+			{"name": "Thousand Cuts", "desc": "Dash in, then vanish into Thousand Cuts and finish with attacks.",
+				"steps": [["approach", 7.0], ["cast", 0], ["wait", 0.3], ["cast", 3], ["wait", 1.3], ["attack", 2]]},
+		],
+	},
+	"azhar": {
+		"how": "Your damage is in your basic attacks. Load ammo with your first three skills and keep shooting; turn into a dragon for big fights.",
+		"passive": "Dragon Fury: attacks build Fury (loaded attacks give 2). At 5 Fury your next attack breathes fire on everything around the target.",
+		"tips": [
+			"Fire Rounds: 3 attacks that burst onto enemies around the target. Great for minion waves and team fights.",
+			"Ash Rounds: 3 attacks that slow. Load them when you need to chase or keep someone away.",
+			"Lance Rounds: 3 attacks that pierce enemies behind the target, plus attack speed. Load all three ammo types for one huge volley.",
+			"Dragon Ascent flies up and dives onto a spot, then you are a dragon for 10 s. Use it to jump into a fight or to escape."],
+		"combos": [
+			{"name": "Full volley", "desc": "Load Fire, Ash and Lance rounds, then shoot: every attack bursts, slows and pierces.",
+				"steps": [["approach", 9.0], ["cast", 0], ["cast", 1], ["cast", 2], ["attack", 3]]},
+			{"name": "Dragon dive", "desc": "Dragon Ascent onto them, load Fire Rounds and keep attacking as a dragon.",
+				"steps": [["approach", 11.0], ["cast", 3], ["wait", 0.8], ["cast", 0], ["attack", 3]]},
+		],
+	},
+	"tamsin": {
+		"how": "Keep shooting. Your skills make space and slow enemies; your basic attacks (and Loaded Rounds) do the damage.",
+		"passive": "Loaded Round: after every skill, your next attack has +4 range and bonus damage. Attacks also cut Flip Shot's cooldown.",
+		"tips": [
+			"Flip Shot is your escape. Attacks shorten its cooldown, so keep shooting while you kite.",
+			"Sticky Bomb blasts enemies away from its centre. Throw it behind an enemy to push them toward you, or in front to keep them off you.",
+			"Bolas slow the first enemy by 50%. Then shoot them while they cannot run.",
+			"Siege Cannon knocks the first Protector far back. Aim so they fly into a wall for a stun."],
+		"combos": [
+			{"name": "Slow and shoot", "desc": "Bolas to slow, Loaded Round attack, Flip Shot, another Loaded Round.",
+				"steps": [["approach", 9.0], ["cast", 2], ["wait", 0.4], ["attack", 2], ["cast", 0], ["wait", 0.3], ["attack", 2]]},
+			{"name": "Cannon to the wall", "desc": "Sticky Bomb to push them, then Siege Cannon them into the wall.",
+				"steps": [["approach", 10.0], ["cast", 1], ["wait", 1.2], ["cast", 3], ["wait", 0.6], ["attack", 2]]},
+		],
+	},
+	"faen": {
+		"how": "Shoot from far in Bow Form, switch to Blade Form to finish or survive. Every switch empowers an attack.",
+		"passive": "Switching form (W) gives an empowered attack and 30% attack speed. Blade Form is melee with life steal and armor.",
+		"tips": [
+			"Bow Q is a piercing arrow. Blade Q is a dash. Same key, different skill: check your icons.",
+			"Shift (W) has a 2.5 s cooldown. Switch when an enemy dives you (to Blade) or runs away (to Bow).",
+			"Bow E roots after 0.6 s. Blade E spins and heals you for 30% of its damage.",
+			"Bow R rains arrows on an area. Blade R pounces on a low Protector to finish them."],
+		"combos": [
+			{"name": "Shift strike", "desc": "Thorn Trap to root, Split Arrow, then switch to Blade, dash in, spin and pounce.",
+				"steps": [["approach", 10.0], ["cast", 2], ["wait", 0.7], ["cast", 0], ["cast", 1, "self"], ["cast", 0], ["cast", 2], ["low", 0.35], ["cast", 3], ["attack", 2]]},
+			{"name": "Volley", "desc": "Rain Verdant Volley on them and keep shooting from Bow Form.",
+				"steps": [["approach", 12.0], ["cast", 3], ["attack", 4]]},
+		],
+	},
 }

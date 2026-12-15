@@ -191,24 +191,44 @@ func _guides_screen() -> void:
 	screen_root.add_child(v)
 	v.add_child(_heading("HERO GUIDES", 52))
 	v.add_child(_label("Watch a Protector play: every skill, the passive, when they are strong, and their best combos.\nPause, skip chapters, or take over and try it yourself at any time.", 17, Color(0.86, 0.9, 1.0)))
+	# v1.4: one column per role, easiest Protector at the top
 	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 16)
-	grid.add_theme_constant_override("v_separation", 10)
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 8)
 	var gc := CenterContainer.new()
 	gc.add_child(grid)
 	v.add_child(gc)
+	var lists := {}
+	var rows := 0
 	for role in Global.ROLES:
-		for id in Protectors.for_role(role):
+		lists[role] = Protectors.for_role_sorted(role, true)
+		rows = maxi(rows, lists[role].size())
+		var hl := _label(str(Global.ROLE_INFO[role]["name"]).to_upper(), 20, Color(1, 0.85, 0.5))
+		grid.add_child(hl)
+	for i in rows:
+		for role in Global.ROLES:
+			if i >= lists[role].size():
+				grid.add_child(Control.new())
+				continue
+			var id: String = lists[role][i]
 			var pd: Dictionary = Protectors.LIST[id]
 			var row := HBoxContainer.new()
-			row.add_theme_constant_override("separation", 8)
+			row.add_theme_constant_override("separation", 6)
 			var iv := IconView.new()
 			iv.key = "ab:" + str(pd["passive"]["name"])
 			iv.bg = pd["accent"].darkened(0.35)
-			iv.custom_minimum_size = Vector2(56, 56)
+			iv.custom_minimum_size = Vector2(52, 52)
 			row.add_child(iv)
-			var b := _btn("%s, %s   (%s)" % [pd["name"], pd["title"], Global.ROLE_INFO[role]["name"]], Vector2(400, 56), 19)
+			var b := _btn("%s\n%s" % [pd["name"], pd["title"]], Vector2(300, 60), 16)
+			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			var rv := RatingView.new()
+			rv.compact = true
+			rv.pid = id
+			rv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			rv.position = Vector2(206, 22)
+			rv.size = Vector2(90, 18)
+			b.add_child(rv)
 			var iid: String = id
 			b.pressed.connect(func():
 				Global.practice = true
@@ -306,7 +326,7 @@ func _setup_screen() -> void:
 	v.add_child(_heading("2. Choose your Protector", 32))
 	protector_box = HBoxContainer.new()
 	protector_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	protector_box.add_theme_constant_override("separation", 20)
+	protector_box.add_theme_constant_override("separation", 12)
 	protector_box.custom_minimum_size = Vector2(0, 90)
 	v.add_child(protector_box)
 	ability_row = HBoxContainer.new()
@@ -435,10 +455,39 @@ func _pick_role(r: String) -> void:
 		role_buttons[k].button_pressed = (k == r)
 	for c in protector_box.get_children():
 		c.queue_free()
-	var ids := Protectors.for_role(r)
+	# v1.4: easiest first. v1.5: this role's own Protectors, then flex picks after a divider,
+	# with narrower buttons when there are more than 5 so the row never runs off the screen.
+	var ids: Array = Protectors.for_role_sorted(r, true)
+	var flex: Array = Protectors.for_role_sorted(r).filter(func(x): return not x in ids)
+	ids.append_array(flex)
+	var avail: float = get_viewport().get_visible_rect().size.x - 200.0 - 16.0   # panel margins and the divider
+	var bw: float = clampf((avail - 12.0 * ids.size()) / float(ids.size()), 150.0, 290.0)
+	var fs: int = 18 if bw >= 250.0 else 16
 	for id in ids:
 		var pd: Dictionary = Protectors.LIST[id]
-		var b := _btn("%s, %s" % [pd["name"], pd["title"]], Vector2(380, 70), 21)
+		if id == (flex[0] if not flex.is_empty() else ""):
+			var sep := VSeparator.new()
+			sep.custom_minimum_size = Vector2(4, 80)
+			protector_box.add_child(sep)
+		var b := _btn("%s
+%s
+ " % [pd["name"], pd["title"]], Vector2(bw, 88), fs)
+		var rv := RatingView.new()
+		rv.compact = true
+		rv.pid = id
+		rv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rv.position = Vector2((bw - 90.0) * 0.5 + 6.0, 66)
+		rv.size = Vector2(90, 18)
+		b.add_child(rv)
+		b.tooltip_text = "%s - difficulty %d/5 (%s)" % [pd["name"], int(pd.get("difficulty", 1)), Protectors.diff_name(id)]
+		if pd["role"] != r:
+			# v1.5: a flex pick (this Protector's main role is another one)
+			var fl := _label("FLEX", 13, Color(0.45, 0.9, 1.0))
+			fl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			fl.position = Vector2(bw - 48.0, 4)
+			b.add_child(fl)
+			b.tooltip_text += "
+Flex pick: usually a %s, here played as a %s" % [Global.ROLE_INFO[pd["role"]]["name"], Global.ROLE_INFO[r]["name"]]
 		b.toggle_mode = true
 		b.set_meta("id", id)
 		var iid: String = id
@@ -462,6 +511,12 @@ func _pick_protector(id: String) -> void:
 	for i in 4:
 		var a: Dictionary = pd["abilities"][i]
 		txt += "[color=#ffd27f][b]%s - %s[/b][/color]: %s\n" % [keys[i], a["name"], a["desc"]]
+		# v1.4: recast stages and the other stance's version
+		if a.has("stages"):
+			for stg in a["stages"]:
+				txt += "     [color=#8ff0ff]recast - %s[/color]: %s\n" % [stg["name"], stg["desc"]]
+		if a.has("alt"):
+			txt += "     [color=#ff9fc0]%s - %s[/color]: %s\n" % [str(pd.get("stances", ["", "Other stance"])[1]), a["alt"]["name"], a["alt"]["desc"]]
 	detail_label.text = txt
 	# ability icons with names
 	for c in ability_row.get_children():
@@ -492,6 +547,11 @@ func _pick_protector(id: String) -> void:
 		var nl := _label("%s  %s" % [keys[i].substr(0, 1), a2["name"]], 14, Color(1, 0.88, 0.55))
 		col.add_child(nl)
 		ability_row.add_child(col)
+	# v1.4: difficulty and ratings
+	var rv := RatingView.new()
+	rv.pid = id
+	rv.custom_minimum_size = Vector2(305, 112)
+	ability_row.add_child(rv)
 	_skin_row_refresh()
 
 func _start() -> void:
@@ -513,7 +573,7 @@ var shop_t: float = 0.0
 var shop_info: RichTextLabel
 var shop_buy: Button
 var shop_coins: Label
-var shop_list: VBoxContainer
+var shop_list: GridContainer
 var shop_toggle: Button
 
 ## Coins / ADMIN badge shown in the top-right corner of the menus.
@@ -541,8 +601,10 @@ func _skins_screen() -> void:
 	h.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(h)
 	# left: the list of skins
-	shop_list = VBoxContainer.new()
-	shop_list.add_theme_constant_override("separation", 6)
+	shop_list = GridContainer.new()
+	shop_list.columns = 2   # v1.4: 20 skins in two columns
+	shop_list.add_theme_constant_override("h_separation", 6)
+	shop_list.add_theme_constant_override("v_separation", 5)
 	h.add_child(shop_list)
 	# middle: live 3D preview
 	var svc := SubViewportContainer.new()
@@ -634,7 +696,7 @@ func _shop_select(pid: String) -> void:
 	for id in Protectors.LIST:
 		var s: Dictionary = Skins.for_hero(id)
 		var state: String = "EQUIPPED" if Global.equipped_skin(id) == s["id"] else ("OWNED" if Global.owns_skin(s["id"]) else "%d coins" % s["price"])
-		var b := _btn("%s  -  %s\n%s" % [Protectors.LIST[id]["name"], s["name"], state], Vector2(300, 56), 16)
+		var b := _btn("%s  -  %s\n%s" % [Protectors.LIST[id]["name"], s["name"], state], Vector2(236, 46), 14)
 		b.toggle_mode = true
 		b.button_pressed = id == pid
 		var iid: String = id

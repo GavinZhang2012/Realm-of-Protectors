@@ -26,6 +26,7 @@ static func hit(h, a: Dictionary, rank: int, u, scale := 1.0) -> void:
 	var dmg := damage_of(h, a, rank) * scale
 	if a.has("missing_hp"):
 		dmg += (u.max_hp - u.hp) * float(a["missing_hp"]) * scale
+	dmg *= Kits.hit_mult(h, a, u)
 	if dmg > 0.0:
 		if u.kind == "monster":
 			dmg *= 1.0 + h.monster_bonus
@@ -34,7 +35,11 @@ static func hit(h, a: Dictionary, rank: int, u, scale := 1.0) -> void:
 			h.heal(dealt * float(a["vamp"]))
 	if u.dead:
 		return
+	Themes.hit_fx(h, a, u)
 	h.on_ability_hit(u)
+	Kits.on_hit(h, a, rank, u)
+	if u.dead:
+		return
 	if a.has("stun"):
 		u.apply_stun(float(val(a, "stun", rank)))
 	if a.has("root"):
@@ -50,7 +55,7 @@ static func hit(h, a: Dictionary, rank: int, u, scale := 1.0) -> void:
 
 ## Returns false when the cast is not possible (e.g. no target) so no mana/cooldown is spent.
 static func cast(h, slot: int, aim: Vector3, tgt) -> bool:
-	var a: Dictionary = h.abilities[slot]
+	var a: Dictionary = h.ability(slot)
 	var rank: int = h.ability_ranks[slot]
 	var g = h.game
 	var origin: Vector3 = h.flat_pos()
@@ -61,6 +66,11 @@ static func cast(h, slot: int, aim: Vector3, tgt) -> bool:
 	var reach: float = minf(to.length(), rng) if rng > 0.0 else to.length()
 	var point: Vector3 = origin + dir * reach
 	var col: Color = h.fx_col()
+	# v1.4: knockbacks and pulls remember the cast direction and the centre of the area
+	if a.has("knockback") or a.has("pull"):
+		a = a.duplicate()
+		a["_dir"] = dir
+		a["_center"] = origin if a["type"] == "aoe_self" else point
 	var t: String = a["type"]
 	var style: String = h.pdata["style"]
 	h.anim_cast(t)
@@ -72,6 +82,15 @@ static func cast(h, slot: int, aim: Vector3, tgt) -> bool:
 			g.fx.muzzle(origin + dir * 1.2 + Vector3(0, 1.3, 0), dir, col)
 			Global.sound({"archer": "arrow", "gunner": "gun"}.get(style, "magic"), origin)
 			g.spawn_skillshot(h, origin, dir, float(a["speed"]), rng, float(a["width"]), bool(a.get("pierce", false)), col, cb, bool(a.get("heroes_first", false)))
+			if a.get("return", false):
+				# v1.4 (Lirael): the projectile flies back to the caster
+				var endp: Vector3 = origin + dir * rng
+				g.schedule(rng / float(a["speed"]), func():
+					if not is_instance_valid(h) or h.dead:
+						return
+					var back: Vector3 = h.flat_pos() - endp
+					back.y = 0.0
+					g.spawn_skillshot(h, endp, back.normalized(), float(a["speed"]), back.length(), float(a["width"]), true, col, cb))
 		"aoe_target":
 			aoe(h, a, rank, point, col)
 		"aoe_self":
@@ -86,27 +105,34 @@ static func cast(h, slot: int, aim: Vector3, tgt) -> bool:
 				g.fx.dust(origin, float(a["radius"]))
 				_shake(g, origin, 0.45)
 		"cone":
-			var half := float(a["angle"]) * 0.5
-			for u in g.enemies_in_radius(origin, rng, h.team):
-				var v: Vector3 = u.flat_pos() - origin
-				if v.length() < 1.0 or rad_to_deg(dir.angle_to(v.normalized())) <= half:
-					hit(h, a, rank, u)
-			g.fx.fan(origin, dir, rng, float(a["angle"]), col, 0.35)
-			if style == "gunner":
-				Global.sound("gun", origin, 2.0)
-				g.fx.muzzle(origin + dir * 1.2 + Vector3(0, 1.3, 0), dir, Color(1, 0.75, 0.35))
-				for k in 7:
-					var sd: Vector3 = dir.rotated(Vector3.UP, deg_to_rad(randf_range(-0.5, 0.5) * float(a["angle"])))
-					g.fx.sparks(origin + sd * rng * randf_range(0.5, 0.95) + Vector3(0, 1.2, 0), Color(1, 0.8, 0.4), 4, 4.0, 0.25, 0.18, false)
+			if a.has("windup"):
+				# v1.5: heavy skills wind up first (you stand still and the area is shown)
+				var wu := float(a["windup"])
+				h.root_t = maxf(h.root_t, wu)
+				h.play_pose("cast_up", wu)
+				g.fx.fan(origin, dir, rng, float(a["angle"]), col.darkened(0.2), wu + 0.1)
+				g.fx.rune(origin, 1.6, col, wu + 0.2, 4.0)
+				Global.sound("buff", origin, -4.0)
+				var wr: WeakRef = weakref(h)
+				g.schedule(wu, func():
+					var hh = wr.get_ref()
+					if hh != null and not hh.dead and hh.can_act():
+						hh.play_pose("slam", 0.45)
+						_cone(hh, a, rank, hh.flat_pos(), dir, rng, col, style))
 			else:
-				Global.sound("slash", origin)
-				g.fx.swoosh(origin + Vector3(0, 1.2, 0), dir, rng * 0.9, col.lightened(0.3), float(a["angle"]) + 40.0, 0.25, 0.0, 0.6)
+				_cone(h, a, rank, origin, dir, rng, col, style)
 		"dash":
+			if a.get("backward", false):
+				dir = -dir   # v1.5: hop away from where you aim (Kestrel)
 			var dest: Vector3 = g.nav.last_free_along(origin, origin + dir * float(a["dist"]))
 			var hcb = null
 			if a.has("dmg"):
 				hcb = func(u): hit(h, a, rank, u)
-			h.start_dash(dest, 30.0, 0.0, hcb, float(a.get("hit_radius", 1.8)), bool(a.get("stop_on_hero", false)), null)
+			if a.get("carry", false):
+				h.kit["carry"].clear()
+				h.kit["carry_walled"] = dest.distance_to(origin) < float(a["dist"]) * 0.85
+				g.fx.zone(origin, 2.5, col, 0.6)
+			h.start_dash(dest, float(a.get("dash_speed", 30.0)), 0.0, hcb, float(a.get("hit_radius", 1.8)), bool(a.get("stop_on_hero", false)), null)
 			g.fx.trail(origin, dest, col)
 			g.fx.afterimages(h, col, 6, 0.04)
 			g.fx.dust(origin, 1.2, Color(0.55, 0.48, 0.38), 12)
@@ -117,6 +143,9 @@ static func cast(h, slot: int, aim: Vector3, tgt) -> bool:
 			g.fx.burst(origin + Vector3(0, 1, 0), col, 1.3)
 			g.fx.pillar(origin, 0.9, col, 6.0, 0.4)
 			Global.sound("blink", origin)
+			if a.get("sigil", false):
+				h.kit["sigil"] = origin
+				g.fx.rune(origin, 1.6, col, float(a.get("recast_window", 4.0)), 2.0)
 			h.teleport(dest2)
 			g.fx.burst(dest2 + Vector3(0, 1, 0), col, 1.3)
 			g.fx.pillar(dest2, 0.9, col, 6.0, 0.4)
@@ -134,8 +163,11 @@ static func cast(h, slot: int, aim: Vector3, tgt) -> bool:
 			Global.sound("dash", origin)
 			g.fx.dust(origin, 1.5, Color(0.55, 0.48, 0.38), 14)
 			g.fx.afterimages(h, col, 6, 0.06)
-			g.fx.telegraph(land, float(a["radius"]), col, land.distance_to(origin) / 26.0)
-			h.start_dash(land, 26.0, float(a.get("arc", 4.0)), null, 0.0, false, ecb)
+			var lsp := float(a.get("leap_speed", 26.0))
+			g.fx.telegraph(land, float(a["radius"]), col, land.distance_to(origin) / lsp)
+			h.start_dash(land, lsp, float(a.get("arc", 4.0)), null, 0.0, false, ecb)
+			if a.get("transform", false):
+				Kits.start_transform(h, a, col)   # v1.5: Azhar takes off as a dragon
 		"target", "target_dash":
 			var victim = null
 			var heroes_only := bool(a.get("heroes_only", false))
@@ -169,11 +201,17 @@ static func cast(h, slot: int, aim: Vector3, tgt) -> bool:
 						ult_impact(h, v2.flat_pos(), 2.5, col)
 					if is_instance_valid(v2) and not v2.dead:
 						h.target = v2
-				h.start_dash(g.nav.nearest_free(stop), 34.0, 1.0, null, 0.0, false, ecb2)
+				h.start_dash(g.nav.nearest_free(stop), float(a.get("dash_speed", 34.0)), 1.0, null, 0.0, false, ecb2)
 			g.fx.afterimages(h, col, 5, 0.04)
 			Global.sound("dash", origin)
 		"buff":
 			pass
+		_:
+			# v1.4 types (stance, trap, rune_swap, cage, return_mark, flurry, transform)
+			if not Kits.cast(h, a, rank, slot, origin, point, dir, aim, tgt, col):
+				return false
+	# v1.5: each Protector's own signature effects on top of the shared ones
+	Themes.cast_fx(h, a, slot, origin, point, dir, col)
 	# effects on self that any ability can carry
 	if a.has("unstoppable"):
 		# Unstoppable: immune to crowd control (and a little damage reduction) for a moment
@@ -223,8 +261,20 @@ static func aoe(h, a: Dictionary, rank: int, pos: Vector3, col: Color) -> void:
 	var delay := float(a.get("delay", 0.0))
 	if ticks > 0:
 		var dur := float(a.get("dot_time", 2.0))
-		g.fx.zone(pos, r, col, dur)
-		if h.pdata["style"] == "archer":
+		var follow: bool = a.get("follow", false)
+		if follow:
+			# v1.4: the circle follows the caster (spinning spear, petal storm)
+			g.fx.aura(h, col, dur)
+			for k in ticks:
+				g.schedule(dur * (k + 0.5) / ticks, func():
+					if is_instance_valid(h) and not h.dead:
+						g.fx.shockwave(h.flat_pos(), r, col, 0.3)
+						g.fx.swoosh(h.flat_pos() + Vector3(0, 1.1, 0), h.facing.rotated(Vector3.UP, k * 2.1), r * 0.85, col.lightened(0.3), 300.0, 0.25, 0.0, 0.6))
+		else:
+			g.fx.zone(pos, r, col, dur)
+		if follow:
+			Global.sound("slash", pos)
+		elif h.pdata["style"] == "archer":
 			g.fx.rain(pos, r, col, dur)
 			for k in 5:
 				g.schedule(k * dur / 5.0, func(): Global.sound("arrow", pos, -2.0, 0.15))
@@ -235,7 +285,8 @@ static func aoe(h, a: Dictionary, rank: int, pos: Vector3, col: Color) -> void:
 			var tick_fn := func():
 				if not is_instance_valid(h):
 					return
-				for u in g.enemies_in_radius(pos, r, h.team):
+				var c: Vector3 = h.flat_pos() if follow else pos
+				for u in g.enemies_in_radius(c, r, h.team):
 					hit(h, a, rank, u, 1.0 / ticks)
 			g.schedule(dur * (i + 0.5) / ticks, tick_fn)
 	elif delay > 0.0:
@@ -275,7 +326,7 @@ static func ult_cast(h, a: Dictionary, origin: Vector3, point: Vector3, dir: Vec
 	var fx = g.fx
 	fx.rune(origin, 3.2, col, 1.0, 2.5)
 	fx.light_flash(origin, col, 3.0, 8.0, 0.4)
-	if h.is_player and g.hud != null:
+	if h.is_player and g.hud != null and not h.in_recast(3):
 		g.hud.ult_banner(str(a["name"]), h.display_name, col)
 	match h.pid:
 		"morwen":
@@ -313,6 +364,51 @@ static func ult_cast(h, a: Dictionary, origin: Vector3, point: Vector3, dir: Vec
 			fx.flare(origin + Vector3(0, 1.4, 0), col, 4.0, 0.25)
 		"brakka", "kaida":
 			pass
+		# v1.4 advanced Protectors
+		"rhogar":
+			fx.rays(origin + Vector3(0, 1.4, 0), col, 6.0, 10)
+			fx.energy_pillar(origin, 1.0, 7.0, col, 0.5)
+			_big_moment(h, origin, col, 0.35)
+		"corsa":
+			# a wall of water rises behind her
+			fx.energy_pillar(origin - dir * 1.5, 2.6, 6.0, Color(0.45, 0.8, 1.0), 0.9, Vector2(0.8, -0.6))
+			fx.shockwave(origin, 5.0, Color(0.5, 0.85, 1.0), 0.6)
+			fx.dust(origin, 3.0, Color(0.7, 0.9, 1.0), 30)
+			_big_moment(h, origin, col, 0.45)
+		"ysolde", "faen":
+			fx.afterimages(h, col, 6, 0.03)
+			fx.rays(origin + Vector3(0, 1.2, 0), col, 5.0, 10)
+			fx.flare(origin + Vector3(0, 1.4, 0), col, 6.0, 0.3)
+		"veyl":
+			fx.rune(point, float(a.get("radius", 8.0)) * 1.15, col, 1.2, 3.0)
+			fx.light_flash(point, col, 5.0, 16.0, 0.6)
+			_big_moment(h, point, col, 0.35)
+		"lirael":
+			fx.vortex(origin, 3.0, 6.0, col, 1.0)
+			fx.rays(origin + Vector3(0, 1.2, 0), col, 6.0, 12)
+		"kestrel":
+			var mz2: Vector3 = origin + dir * 1.5 + Vector3(0, 1.4, 0)
+			fx.flare(mz2, col, 7.0, 0.35)
+			fx.rays(mz2, col, 4.0, 10, 0.3)
+			fx.beam(origin + Vector3(0, 1.4, 0), origin + dir * float(a.get("range", 30.0)) + Vector3(0, 1.4, 0), col)
+			_big_moment(h, origin, col, 0.3)
+		"selka", "ryn":
+			fx.afterimages(h, col, 8, 0.03)
+			fx.rune(point, 2.4, col, 0.7, -5.0)
+			fx.flare(origin + Vector3(0, 1.4, 0), col, 4.0, 0.25)
+		"kaelen":
+			fx.vortex(origin, 2.5, 5.0, col, 2.4)
+			fx.rays(origin + Vector3(0, 1.2, 0), col, 6.0, 10)
+			_big_moment(h, origin, col, 0.35)
+		"azhar":
+			fx.flare(origin + Vector3(0, 2.0, 0), col, 10.0, 0.5)
+			_big_moment(h, origin, col, 0.5)
+		"tamsin":
+			var mz3: Vector3 = origin + dir * 1.5 + Vector3(0, 1.3, 0)
+			fx.flare(mz3, col, 9.0, 0.4)
+			fx.rays(mz3, col, 4.0, 10, 0.3)
+			fx.dust(origin, 2.5, Color(0.6, 0.55, 0.5), 20)
+			_big_moment(h, origin, col, 0.5)
 
 ## The moment an ultimate lands: flare, rays of light, burnt ground, real light, a hit-stop for the
 ## player and a screen flash when it is on screen.
@@ -325,7 +421,7 @@ static func ult_impact(h, pos: Vector3, r: float, col: Color) -> void:
 	fx.energy_pillar(pos, r * 0.35 + 0.6, 9.0, col, 0.55)
 	fx.rune(pos, r * 1.05, col, 0.9, -3.0)
 	fx.scorch(pos, r * 0.9, 3.0)
-	if h.pid in ["kaida", "vex"]:
+	if h.pid in ["kaida", "vex", "ysolde", "selka", "ryn", "faen", "rhogar"]:
 		fx.x_slash(pos, col, 2.6)
 	_big_moment(h, pos, col, 0.55)
 
@@ -338,3 +434,23 @@ static func _big_moment(h, pos: Vector3, col: Color, shake: float) -> void:
 			g.hud.flash(col.lerp(Color.WHITE, 0.5), 0.22 if h.is_player else 0.1, 0.3)
 		if h.is_player:
 			g.fx.hit_stop(0.06)
+
+## Cone hit + its shared effects (split out in v1.5 so heavy cones can wind up first).
+static func _cone(h, a: Dictionary, rank: int, origin: Vector3, dir: Vector3, rng: float, col: Color, style: String) -> void:
+	var g = h.game
+	var half := float(a["angle"]) * 0.5
+	for u in g.enemies_in_radius(origin, rng, h.team):
+		var v: Vector3 = u.flat_pos() - origin
+		if v.length() < 1.0 or rad_to_deg(dir.angle_to(v.normalized())) <= half:
+			hit(h, a, rank, u)
+	g.fx.fan(origin, dir, rng, float(a["angle"]), col, 0.35)
+	if style == "gunner":
+		Global.sound("gun", origin, 2.0)
+		g.fx.muzzle(origin + dir * 1.2 + Vector3(0, 1.3, 0), dir, Color(1, 0.75, 0.35))
+		for k in 7:
+			var sd: Vector3 = dir.rotated(Vector3.UP, deg_to_rad(randf_range(-0.5, 0.5) * float(a["angle"])))
+			g.fx.sparks(origin + sd * rng * randf_range(0.5, 0.95) + Vector3(0, 1.2, 0), Color(1, 0.8, 0.4), 4, 4.0, 0.25, 0.18, false)
+	else:
+		Global.sound("slash", origin)
+		g.fx.swoosh(origin + Vector3(0, 1.2, 0), dir, rng * 0.9, col.lightened(0.3), float(a["angle"]) + 40.0, 0.25, 0.0, 0.6)
+	Themes.cone_fx(h, a, origin, dir, rng, col)

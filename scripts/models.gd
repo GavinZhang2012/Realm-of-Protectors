@@ -10,6 +10,8 @@ static var _mesh_cache: Dictionary = {}
 
 const GOLD := Color(0.9, 0.74, 0.38)
 const LEATHER := Color(0.28, 0.19, 0.12)
+const WOOD := Color(0.42, 0.28, 0.16)
+const IVORY_C := Color(0.95, 0.9, 0.8)
 
 static func mat(c: Color, emissive: float = 0.0, rough: float = 0.8) -> StandardMaterial3D:
 	var key := "%s_%s_%s" % [c.to_html(), emissive, rough]
@@ -223,7 +225,7 @@ static func _build_rig(pd: Dictionary, team: int, skin: Dictionary) -> Dictionar
 	part(arm_r, capsule(0.13 * b, 0.9), c.darkened(0.15), Vector3(0.56 * b, 1.45, 0.1), Vector3(20, 0, -15))
 	part(arm_l, sphere(0.13 * b, 10), hand, Vector3(-0.68 * b, 1.04, 0.26))
 	part(arm_r, sphere(0.13 * b, 10), hand, Vector3(0.68 * b, 1.04, 0.26))
-	match style:
+	match str(pd.get("look", style)):
 		"tank":
 			var shield_c := c.darkened(0.1) if extra == "magma" else acc
 			part(arm_l, box(Vector3(1.1, 1.45, 0.18)), shield_c, Vector3(-0.88, 1.4, 0.45))
@@ -301,6 +303,121 @@ static func _build_rig(pd: Dictionary, team: int, skin: Dictionary) -> Dictionar
 			part(body, cyl(0.28, 0.31, 0.36, 14), hat, Vector3(0, 2.68, 0))
 			part(body, cyl(0.31, 0.31, 0.07, 14), tc if extra == "" else GOLD, Vector3(0, 2.56, 0), Vector3.ZERO, 0.0 if extra == "" else 1.5)
 			tips["Muzzle"] = ["ArmR", Vector3(0.6, 1.4, 1.62), Vector3(0.6, 1.4, 1.0)]
+		# ---------------------------------------------------------- v1.4 advanced Protectors
+		"halberd":
+			var em_h := 0.6 if extra == "" else 2.5
+			part(arm_r, cyl(0.05, 0.05, 3.3), WOOD, Vector3(0.72, 1.7, 0.35))
+			part(arm_r, box(Vector3(0.08, 0.65, 0.6)), acc.lightened(0.15), Vector3(0.72, 2.95, 0.62), Vector3.ZERO, em_h)
+			part(arm_r, cyl(0.0, 0.08, 0.45, 6), Color(0.85, 0.87, 0.92), Vector3(0.72, 3.5, 0.35))
+			part(body, sphere(0.34, 14), c.darkened(0.3), Vector3(0, 2.36, 0), Vector3.ZERO, 0.0, Vector3(1, 0.85, 1))
+			for sx in [-1.0, 1.0]:
+				part(body, cyl(0.0, 0.08, 0.65, 6), IVORY_C, Vector3(sx * 0.36, 2.65, 0), Vector3(0, 0, -sx * 35))
+			part(body, box(Vector3(0.36, 0.06, 0.05)), acc, Vector3(0, 2.28, 0.3), Vector3.ZERO, 3.0)
+			tips["Tip"] = ["ArmR", Vector3(0.72, 3.2, 0.65), Vector3(0.72, 1.6, 0.35)]
+		"anchor":
+			var em_a := 0.4 if extra == "" else 2.2
+			part(arm_r, cyl(0.07, 0.07, 2.4), Color(0.35, 0.38, 0.42), Vector3(0.74, 1.4, 0.45), Vector3(25, 0, 0))
+			part(arm_r, box(Vector3(0.8, 0.1, 0.1)), Color(0.35, 0.38, 0.42), Vector3(0.74, 2.3, 0.9), Vector3(25, 0, 0))
+			part(arm_r, torus(0.45, 0.55), acc, Vector3(0.74, 0.55, 0.05), Vector3(25, 90, 0), em_a, Vector3(1, 1, 0.6))
+			part(arm_r, torus(0.1, 0.16), GOLD, Vector3(0.74, 2.55, 1.0), Vector3(25, 90, 0))
+			part(body, cyl(0.62, 0.62, 0.06, 3), Color(0.12, 0.12, 0.16), Vector3(0, 2.5, 0), Vector3(0, 60, 0))
+			part(body, cyl(0.28, 0.31, 0.3, 12), Color(0.12, 0.12, 0.16), Vector3(0, 2.66, 0))
+			part(body, box(Vector3(0.5, 0.06, 0.06)), acc, Vector3(0, 2.55, 0.3), Vector3.ZERO, 2.0)
+			tips["Tip"] = ["ArmR", Vector3(0.74, 0.5, 0.05), Vector3(0.74, 2.2, 0.85)]
+		"twin":
+			part(arm_r, box(Vector3(0.08, 1.5, 0.22)), Color(0.9, 0.92, 0.98), Vector3(0.78, 1.5, 0.5), Vector3(35, 0, 0), 0.6 if extra == "" else 2.5)
+			part(arm_r, box(Vector3(0.45, 0.08, 0.12)), acc, Vector3(0.78, 1.0, 0.2), Vector3(35, 0, 0), 1.5)
+			part(body, box(Vector3(0.18, 2.0, 0.5)), Color(0.55, 0.58, 0.66), Vector3(0.1, 1.7, -0.55), Vector3(0, 0, 35), 0.3)
+			part(body, box(Vector3(0.6, 0.1, 0.14)), acc, Vector3(-0.3, 1.1, -0.52), Vector3(0, 0, 35), 1.5)
+			part(body, capsule(0.1, 0.9), acc.darkened(0.3), Vector3(0, 2.1, -0.35), Vector3(-25, 0, 0))
+			part(body, sphere(0.12, 8), acc, Vector3(0, 2.5, -0.22), Vector3.ZERO, 2.0)
+			tips["Tip"] = ["ArmR", Vector3(0.78, 2.15, 0.95), Vector3(0.78, 1.05, 0.25)]
+		"cubes":
+			part(arm_r, cyl(0.05, 0.05, 2.3), Color(0.85, 0.85, 0.95), Vector3(0.72, 1.35, 0.3))
+			part(arm_r, box(Vector3(0.36, 0.36, 0.36)), acc, Vector3(0.72, 2.62, 0.3), Vector3(45, 45, 0), 3.5)
+			for k in 4:
+				var ang := k * TAU / 4.0
+				part(spin, box(Vector3(0.2, 0.2, 0.2)), acc if k % 2 == 0 else c.lightened(0.3), Vector3(cos(ang) * 0.85, 2.2, sin(ang) * 0.85), Vector3(45, 45, 0), 3.0 if k % 2 == 0 else 1.0)
+			part(body, cyl(0.42, 0.7, 0.9, 4), c.darkened(0.15), Vector3(0, 0.62, 0), Vector3(0, 45, 0))
+			part(body, box(Vector3(0.7, 0.08, 0.7)), acc, Vector3(0, 2.52, 0), Vector3(0, 45, 0), 2.0)
+			tips["Tip"] = ["ArmR", Vector3(0.72, 2.62, 0.3), Vector3(0.72, 2.0, 0.3)]
+		"fans":
+			for side in [arm_l, arm_r]:
+				var sx := -1.0 if side == arm_l else 1.0
+				part(side, cyl(0.6, 0.6, 0.04, 10), acc, Vector3(sx * 0.75, 1.35, 0.4), Vector3(90, 0, sx * 20), 0.8 if extra == "" else 2.5, Vector3(1, 1, 0.55))
+				part(side, cyl(0.05, 0.05, 0.55), WOOD, Vector3(sx * 0.72, 1.05, 0.3))
+			part(body, sphere(0.2, 10), c.darkened(0.3), Vector3(0, 2.55, -0.12))
+			for k in 5:
+				var ang := k * TAU / 5.0
+				part(body, sphere(0.07, 6), acc.lightened(0.2), Vector3(cos(ang) * 0.13, 2.6 + sin(ang) * 0.13, -0.3), Vector3.ZERO, 2.0)
+			part(body, cyl(0.45, 0.72, 0.9, 16), c.darkened(0.15), Vector3(0, 0.62, 0))
+			tips["Tip"] = ["ArmR", Vector3(1.0, 1.35, 0.6), Vector3(0.6, 1.35, 0.3)]
+			tips["TipL"] = ["ArmL", Vector3(-1.0, 1.35, 0.6), Vector3(-0.6, 1.35, 0.3)]
+		"eye":
+			part(arm_r, cyl(0.05, 0.05, 2.8), Color(0.3, 0.25, 0.2), Vector3(0.72, 1.6, 0.3))
+			part(arm_r, torus(0.2, 0.28), GOLD, Vector3(0.72, 3.0, 0.3), Vector3(90, 0, 0), 0.5)
+			part(arm_r, sphere(0.17, 12), Color(0.95, 0.95, 0.9), Vector3(0.72, 3.0, 0.3), Vector3.ZERO, 0.8)
+			part(arm_r, sphere(0.08, 8), acc, Vector3(0.72, 3.0, 0.43), Vector3.ZERO, 4.0)
+			part(body, cyl(0.1, 0.42, 0.7, 14), c.darkened(0.35), Vector3(0, 2.45, -0.05))
+			part(body, cyl(0.42, 0.7, 0.9, 16), c.darkened(0.15), Vector3(0, 0.62, 0))
+			part(body, sphere(0.06, 6), acc, Vector3(0, 2.45, 0.29), Vector3.ZERO, 4.0)
+			tips["Tip"] = ["ArmR", Vector3(0.72, 3.0, 0.3), Vector3(0.72, 2.2, 0.3)]
+		"crescent":
+			var em_c := 1.5 if extra == "" else 3.5
+			part(arm_r, torus(0.55, 0.65), acc, Vector3(0.7, 1.25, 0.55), Vector3(0, 90, 0), em_c, Vector3(1, 1, 0.5))
+			part(arm_l, box(Vector3(0.06, 0.1, 0.8)), acc, Vector3(-0.62, 1.1, 0.4), Vector3.ZERO, em_c)
+			part(body, cyl(0.0, 0.36, 0.6, 12), c.darkened(0.3), Vector3(0, 2.55, -0.06))
+			part(body, torus(0.16, 0.22), acc, Vector3(0, 2.62, 0.2), Vector3(0, 0, 0), 4.0, Vector3(1, 1, 0.4))
+			part(body, box(Vector3(0.34, 0.16, 0.06)), Color(0.12, 0.12, 0.16), Vector3(0, 2.17, 0.27))
+			tips["Tip"] = ["ArmR", Vector3(0.7, 1.85, 0.55), Vector3(0.7, 0.7, 0.55)]
+		"spear":
+			part(arm_r, cyl(0.045, 0.045, 3.6), WOOD, Vector3(0.75, 1.4, 0.5), Vector3(60, 0, 0))
+			part(arm_r, cyl(0.0, 0.12, 0.55, 6), Color(0.88, 0.9, 0.95), Vector3(0.75, 2.3, 2.1), Vector3(60, 0, 0), 0.6 if extra == "" else 2.5)
+			part(arm_r, cyl(0.06, 0.1, 0.25, 8), acc, Vector3(0.75, 2.12, 1.8), Vector3(60, 0, 0), 1.0)
+			part(body, sphere(0.33, 14), c.darkened(0.2), Vector3(0, 2.36, 0), Vector3.ZERO, 0.0, Vector3(1, 0.85, 1))
+			part(body, cyl(0.02, 0.12, 0.5, 8), acc, Vector3(0, 2.75, -0.1), Vector3(-25, 0, 0), 1.0)
+			part(body, cyl(0.025, 0.025, 1.6), WOOD, Vector3(0.25, 2.2, -0.5))
+			part(body, box(Vector3(0.5, 0.7, 0.03)), acc, Vector3(0.5, 2.6, -0.5), Vector3.ZERO, 0.8)
+			tips["Tip"] = ["ArmR", Vector3(0.75, 2.35, 2.2), Vector3(0.75, 1.3, 0.4)]
+		"katana":
+			part(arm_r, box(Vector3(0.05, 0.1, 1.9)), Color(0.88, 0.9, 1.0), Vector3(0.62, 1.15, 0.9), Vector3.ZERO, 0.8 if extra == "" else 3.0)
+			part(arm_r, box(Vector3(0.07, 0.12, 0.08)), acc, Vector3(0.62, 1.15, 1.9), Vector3.ZERO, 4.0)
+			part(arm_r, cyl(0.12, 0.12, 0.04, 10), GOLD, Vector3(0.62, 1.15, 0.0), Vector3(90, 0, 0))
+			part(body, box(Vector3(0.08, 0.1, 1.3)), Color(0.12, 0.1, 0.14), Vector3(-0.45, 1.0, -0.1), Vector3(0, 30, 20))
+			part(body, cyl(0.0, 0.36, 0.6, 12), c.darkened(0.3), Vector3(0, 2.55, -0.06))
+			part(body, box(Vector3(0.42, 0.18, 0.06)), Color(0.1, 0.1, 0.12), Vector3(0, 2.17, 0.27))
+			part(body, box(Vector3(0.3, 0.04, 0.05)), acc, Vector3(0, 2.3, 0.3), Vector3.ZERO, 4.0)
+			tips["Tip"] = ["ArmR", Vector3(0.62, 1.15, 1.85), Vector3(0.62, 1.15, 0.15)]
+		"dragon":
+			part(arm_l, torus(0.72, 0.82), acc.darkened(0.2), Vector3(-0.72, 1.5, 0.35), Vector3(0, 90, 90), 0.5 if extra == "" else 2.5)
+			part(arm_l, box(Vector3(0.02, 1.4, 0.02)), Color(1.0, 0.8, 0.5), Vector3(-0.72, 1.5, 0.35), Vector3.ZERO, 2.0)
+			for sx in [-1.0, 1.0]:
+				part(body, cyl(0.0, 0.09, 0.6, 6), IVORY_C, Vector3(sx * 0.2, 2.6, -0.08), Vector3(-35, 0, -sx * 20))
+				for k in 3:
+					var ln := 1.2 - k * 0.25
+					part(body, box(Vector3(ln, 0.06, 0.4)), c.darkened(0.15 + k * 0.1), Vector3(sx * (0.3 + ln * 0.45), 1.95 + k * 0.12, -0.55), Vector3(0, 0, sx * (30 + k * 15)))
+			part(body, cyl(0.04, 0.16, 1.1, 8), c.darkened(0.2), Vector3(0, 0.6, -0.7), Vector3(-60, 0, 0))
+			part(body, sphere(0.06, 6), acc, Vector3(0, 2.32, 0.27), Vector3.ZERO, 3.0)
+			tips["Muzzle"] = ["ArmL", Vector3(-0.72, 1.5, 0.6), Vector3(-0.72, 1.5, 0.35)]
+		"cannon":
+			var gun_k := Color(0.3, 0.32, 0.38) if extra == "" else GOLD
+			part(arm_r, cyl(0.22, 0.26, 1.5, 14), gun_k, Vector3(0.62, 1.5, 0.55), Vector3(90, 0, 0), 0.0 if extra == "" else 0.8)
+			part(arm_r, torus(0.2, 0.3), acc, Vector3(0.62, 1.5, 1.3), Vector3(90, 0, 0), 2.0)
+			part(arm_r, sphere(0.1, 8), acc, Vector3(0.62, 1.5, 1.35), Vector3.ZERO, 3.0)
+			for sx in [-1.0, 1.0]:
+				part(body, cyl(0.09, 0.09, 0.06, 12), acc, Vector3(sx * 0.12, 2.4, 0.26), Vector3(90, 0, 0), 2.5)
+			part(body, box(Vector3(0.62, 0.06, 0.06)), Color(0.25, 0.2, 0.15), Vector3(0, 2.4, 0.22))
+			part(body, sphere(0.31, 14), Color(0.55, 0.35, 0.2), Vector3(0, 2.38, -0.04), Vector3.ZERO, 0.0, Vector3(1.05, 0.7, 1.05))
+			tips["Muzzle"] = ["ArmR", Vector3(0.62, 1.5, 1.4), Vector3(0.62, 1.5, 0.8)]
+		"shiftbow":
+			part(arm_l, torus(0.78, 0.86), acc.darkened(0.1), Vector3(-0.72, 1.5, 0.35), Vector3(0, 90, 90), 0.5 if extra == "" else 2.5)
+			part(arm_l, box(Vector3(0.02, 1.5, 0.02)), Color(0.95, 1.0, 0.85), Vector3(-0.72, 1.5, 0.35), Vector3.ZERO, 1.5)
+			for sy in [-1.0, 1.0]:
+				part(arm_l, box(Vector3(0.05, 0.6, 0.15)), Color(0.88, 0.95, 0.85), Vector3(-0.72, 1.5 + sy * 1.0, 0.35), Vector3.ZERO, 1.2)
+			part(body, cyl(0.0, 0.36, 0.55, 12), c.darkened(0.3), Vector3(0, 2.6, -0.04))
+			for k in 4:
+				part(body, gem(0.08), acc, Vector3(-0.2 + k * 0.13, 2.65 + (k % 2) * 0.08, -0.25), Vector3(0, 0, 30 * k), 1.5, Vector3(1.6, 0.6, 1))
+			tips["Muzzle"] = ["ArmL", Vector3(-0.72, 1.5, 0.6), Vector3(-0.72, 1.5, 0.35)]
 	_skin_extras(extra, b, c, acc, body, arm_l, arm_r, spin, pivots)
 	# merge every group into one mesh around its pivot
 	var data := {"tips": tips}
@@ -382,6 +499,21 @@ static func _skin_extras(extra: String, b: float, c: Color, acc: Color, body: No
 		"gold":
 			part(body, box(Vector3(0.44, 0.14, 0.06)), Color(0.75, 0.12, 0.12), Vector3(0, 2.13, 0.27))   # bandana
 			part(body, cyl(0.46, 0.46, 0.08, 16), GOLD, Vector3(0, 0.98, 0), Vector3.ZERO, 1.2)
+		"petals":
+			# v1.4: pink petals orbit the head and a flower sits in the hair
+			for k in 6:
+				var a := k * TAU / 6.0
+				part(spin, gem(0.09), acc, Vector3(cos(a) * 0.8, 2.3 + sin(a * 2.0) * 0.15, sin(a) * 0.8), Vector3(0, 0, 60), 3.0, Vector3(1.6, 0.4, 1))
+			for k in 5:
+				var a2 := k * TAU / 5.0
+				part(body, sphere(0.08, 6), acc, Vector3(0.22 + cos(a2) * 0.1, 2.5 + sin(a2) * 0.1, 0.12), Vector3.ZERO, 2.5)
+		"crown":
+			# v1.4: a glowing crown of spikes
+			part(body, cyl(0.3, 0.32, 0.12, 14), GOLD, Vector3(0, 2.55, 0), Vector3.ZERO, 1.0)
+			for k in 7:
+				var a := k * TAU / 7.0
+				part(body, cyl(0.0, 0.06, 0.3, 5), acc, Vector3(cos(a) * 0.3, 2.74, sin(a) * 0.3), Vector3.ZERO, 3.0)
+			part(spin, torus(0.62, 0.66), acc, Vector3(0, 2.2, 0), Vector3(80, 0, 0), 3.0)
 
 # ------------------------------------------------------------------ minions
 static func minion(mtype: String, team: int) -> Node3D:

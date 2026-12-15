@@ -65,7 +65,7 @@ func _spawn_dummies() -> void:
 		var ids: Array = Protectors.for_role(role)
 		var pid: String = ids[dummy_set % ids.size()]
 		var h := Hero.new()
-		h.init_hero(game, 1, pid, "mid")
+		h.init_hero(game, 1, pid, "mid", "", role)
 		h.dummy = true
 		h.home = game.nav.nearest_free(CENTER + dir_side * float(offs[i]) + dir_fwd * 1.5)
 		h.position = h.home

@@ -38,6 +38,7 @@ var start_now := false     # --play: skip the menu
 var debug_lanes := false  # --lanes: print how far each lane has pushed (autotest)
 var uitest := false        # --uitest: scripted test of the player controls
 var practice := false      # Test Mode (v0.7): your Protector vs. dummies that cannot move  (--practice)
+var guide_step: int = 0   # v1.5: start the guide at this chapter (--guide-step=N, for screenshots)
 var guide := ""          # v1.1: Hero Guide for this Protector id (Test Mode plays it)  (--guide=id)
 var passivetest := false   # --passivetest: scripted check of every Protector passive (runs in Test Mode)
 var sfx: Sfx               # sound effects player (scripts/audio/sfx.gd); --mute silences it
@@ -230,10 +231,10 @@ func reward_match(won: bool) -> int:
 
 ## v1.0: default camera zoom per role. Rangers and Arcanists see a bit further.
 static func role_zoom(role: String) -> float:
-	return 1.12 if role in ["ranger", "arcanist"] else 1.0
+	return 1.18 if role in ["ranger", "arcanist"] else 1.0
 
 static func role_zoom_max(role: String) -> float:
-	return 1.45 if role in ["ranger", "arcanist"] else 1.3
+	return 1.5 if role in ["ranger", "arcanist"] else 1.3
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -282,6 +283,8 @@ func _ready() -> void:
 				start_now = true
 				player_protector = guide
 				player_role = Protectors.LIST[guide]["role"]
+		if a.begins_with("--guide-step="):
+			guide_step = int(a.substr(13))
 		if a.begins_with("--quality="):
 			quality = clampi(int(a.substr(10)), 0, 2)
 	shadows = quality >= 1

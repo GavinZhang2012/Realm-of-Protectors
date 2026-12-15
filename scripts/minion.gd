@@ -108,7 +108,8 @@ func update(delta: float) -> void:
 	if target != null:
 		if attack_tick():
 			return
-		move_toward_point(target.flat_pos(), delta)
+		if target != null:   # v1.4: attack_tick drops untargetable targets (Ryn)
+			move_toward_point(target.flat_pos(), delta)
 		return
 	# march down the lane
 	if wp_i < lane_pts.size():

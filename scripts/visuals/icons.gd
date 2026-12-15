@@ -15,6 +15,11 @@ const IVORY := Color(0.96, 0.92, 0.8)
 
 ## ability name -> [glyph, glyph colour]
 const ABILITY := {
+	# v1.5 reworked skills
+	"Recoil Hop": ["feather", Color(1.0, 0.9, 0.5)], "Wind Step": ["wind", Color(0.55, 1.0, 0.85)], "Piercing Lunge": ["arrow", Color(0.55, 1.0, 0.85)],
+	"Skyward Thrust": ["wind", Color(0.55, 1.0, 0.85)], "Rift Step": ["cloak", Color(0.7, 0.45, 1.0)], "Moon Disc": ["moon", Color(0.75, 0.85, 1.0)],
+	"Fire Rounds": ["bullet", Color(1.0, 0.5, 0.15)], "Ash Rounds": ["bullet", Color(0.75, 0.7, 0.7)], "Lance Rounds": ["bullet", Color(1.0, 0.85, 0.4)],
+	"Dragon Ascent": ["flame", Color(1.0, 0.45, 0.1)],
 	"Bedrock": ["mountain", Color(0.8, 0.75, 0.6)], "Third Strike": ["greatsword", Color(1.0, 0.7, 0.5)],
 	"Witch's Mark": ["eye", Color(0.6, 1.0, 0.5)], "Astral Charge": ["star", Color(0.6, 0.85, 1.0)],
 	"Predator": ["fang", Color(1.0, 0.35, 0.4)], "Oakheart": ["heart", Color(0.55, 0.85, 0.35)],
@@ -35,6 +40,33 @@ const ABILITY := {
 	"Tumble": ["feather", Color(0.85, 0.95, 1.0)], "Arrow Storm": ["arrows_rain", STEEL],
 	"Buckshot": ["gun", Color(0.55, 0.55, 0.6)], "Focus": ["eye", Color(1.0, 0.8, 0.3)],
 	"Roll": ["wind", Color(0.9, 0.95, 1.0)], "Deadeye": ["bullet", GOLD],
+	# v1.4 advanced Protectors
+	"Unyielding": ["heart", Color(0.95, 0.5, 0.4)], "Overrun": ["boot", STEEL], "War Banner": ["tower_shield", GOLD],
+	"Hurl": ["axe", Color(1.0, 0.7, 0.4)], "Conqueror's Charge": ["greatsword", GOLD],
+	"Undertow": ["swirl", Color(0.5, 0.85, 1.0)], "Anchor Guard": ["shield", Color(0.6, 0.85, 1.0)], "Anchor Swing": ["axe", Color(0.6, 0.85, 1.0)],
+	"Riptide Leap": ["wind", Color(0.5, 0.85, 1.0)], "Breaker Charge": ["tower_shield", Color(0.6, 0.85, 1.0)], "Tidal Voyage": ["swirl", Color(0.4, 0.75, 1.0)],
+	"Shifting Steel": ["sword", Color(1.0, 0.55, 0.65)], "Gale Slash": ["sword", STEEL], "Sundering Blow": ["greatsword", Color(1.0, 0.55, 0.65)],
+	"Switch Stance": ["swirl", Color(1.0, 0.55, 0.65)], "Rising Cut": ["wind", Color(1.0, 0.7, 0.8)], "Iron Whirl": ["axe", STEEL],
+	"Blade Tempest": ["dagger", Color(1.0, 0.55, 0.65)], "Earthsplitter": ["quake", Color(1.0, 0.55, 0.65)],
+	"Checkmate": ["crosshair", Color(0.4, 0.95, 1.0)], "Rune Trap": ["orb", Color(0.4, 0.95, 1.0)], "Castling": ["swirl", Color(0.4, 0.95, 1.0)],
+	"Checkline": ["bolt", Color(0.4, 0.95, 1.0)], "Grand Board": ["book", Color(0.4, 0.95, 1.0)],
+	"Blossom": ["leaf", Color(1.0, 0.6, 0.75)], "Petal Fan": ["feather", Color(1.0, 0.6, 0.75)], "Dance Step": ["wind", Color(1.0, 0.7, 0.8)],
+	"Moonlit Bloom": ["moon", Color(1.0, 0.75, 0.85)], "Petal Storm": ["swirl", Color(1.0, 0.6, 0.75)],
+	"Far Sight": ["eye", GOLD], "Needle Ray": ["bolt", GOLD], "Sigil Step": ["cloak", Color(0.45, 0.9, 0.7)],
+	"Sigil Return": ["swirl", Color(0.45, 0.9, 0.7)], "Gravity Well": ["orb", Color(0.45, 0.9, 0.7)], "Starpiercer": ["comet", GOLD],
+	"Lunar Mark": ["moon", Color(0.75, 0.85, 1.0)], "Crescent Wave": ["moon", Color(0.6, 0.75, 1.0)], "Moon Veil": ["shield", Color(0.75, 0.85, 1.0)],
+	"Lunar Step": ["cloak", Color(0.6, 0.7, 1.0)], "Eclipse Rush": ["dagger", Color(0.75, 0.85, 1.0)],
+	"Sky Lance": ["arrow", Color(1.0, 0.45, 0.35)], "Spear Vault": ["feather", Color(1.0, 0.75, 0.45)], "Piercing Thrust": ["arrow", STEEL],
+	"Sweeping Gale": ["wind", Color(1.0, 0.75, 0.45)], "Whirlwind Spear": ["swirl", Color(1.0, 0.45, 0.35)],
+	"Riftcut": ["claw", Color(0.7, 0.45, 1.0)], "Phase Cut": ["dagger", Color(0.7, 0.45, 1.0)], "Shadow Ward": ["cloak", Color(0.6, 0.4, 0.9)],
+	"Crescent Kick": ["paw", Color(0.7, 0.45, 1.0)], "Thousand Cuts": ["sword", Color(0.75, 0.5, 1.0)],
+	"Dragon Fury": ["flame", Color(1.0, 0.55, 0.2)], "Scorch Bolt": ["comet", Color(1.0, 0.55, 0.2)], "Wing Gust": ["feather", Color(1.0, 0.7, 0.4)],
+	"Ember Barrage": ["arrows", Color(1.0, 0.55, 0.2)], "Ascend": ["flame", GOLD],
+	"Loaded Round": ["bullet", Color(1.0, 0.6, 0.3)], "Flip Shot": ["wind", Color(0.6, 0.75, 1.0)], "Sticky Bomb": ["burst", Color(1.0, 0.6, 0.3)],
+	"Bolas": ["roots", Color(0.8, 0.65, 0.45)], "Siege Cannon": ["gun", GOLD],
+	"Twin Craft": ["leaf", Color(0.85, 1.0, 0.6)], "Split Arrow": ["arrow", Color(0.85, 1.0, 0.6)], "Reaping Dash": ["dagger", Color(0.85, 1.0, 0.6)],
+	"Shift": ["swirl", Color(0.85, 1.0, 0.6)], "Thorn Trap": ["thorn", Color(0.6, 0.9, 0.4)], "Whirling Blades": ["axe", Color(0.85, 1.0, 0.6)],
+	"Verdant Volley": ["arrows_rain", Color(0.7, 1.0, 0.5)], "Wild Hunt": ["claw", Color(0.85, 1.0, 0.6)],
 }
 
 ## item id -> [glyph, glyph colour]

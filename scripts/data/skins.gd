@@ -1,6 +1,6 @@
 class_name Skins
 extends RefCounted
-## v1.2: one skin for each of the 8 basic Protectors. Bought with coins earned by winning matches.
+## v1.2: one skin for each Protector (v1.4: 20). Bought with coins earned by winning matches.
 ## A skin recolours the model (color / accent), adds themed parts ("extra", built in models.gd),
 ## a floating aura around the feet, and recolours every ability effect ("fx").
 
@@ -37,6 +37,55 @@ const LIST := {
 		"color": Color(0.56, 0.15, 0.16), "accent": Color(1.0, 0.78, 0.25), "fx": Color(1.0, 0.7, 0.2),
 		"extra": "gold", "aura": Color(1.0, 0.8, 0.3),
 		"desc": "A crimson coat, a solid-gold revolver and bullets that leave golden trails."},
+	# v1.4 advanced Protectors
+	"rhogar": {"id": "rhogar_inferno", "name": "Inferno Conqueror", "price": 600,
+		"color": Color(0.2, 0.16, 0.16), "accent": Color(1.0, 0.42, 0.1), "fx": Color(1.0, 0.5, 0.15),
+		"extra": "magma", "aura": Color(1.0, 0.45, 0.1),
+		"desc": "Black iron armour and a halberd that still glows from the forge."},
+	"corsa": {"id": "corsa_coral", "name": "Coral Queen", "price": 600,
+		"color": Color(0.95, 0.45, 0.45), "accent": Color(0.4, 1.0, 0.9), "fx": Color(0.4, 1.0, 0.9),
+		"extra": "crown", "aura": Color(0.4, 1.0, 0.9),
+		"desc": "Queen of the reef. A coral crown and tides that shine turquoise."},
+	"ysolde": {"id": "ysolde_sakura", "name": "Sakura Duelist", "price": 600,
+		"color": Color(0.98, 0.85, 0.9), "accent": Color(1.0, 0.45, 0.65), "fx": Color(1.0, 0.5, 0.7),
+		"extra": "petals", "aura": Color(1.0, 0.6, 0.75),
+		"desc": "Cherry blossoms follow every cut of her twin blades."},
+	"veyl": {"id": "veyl_void", "name": "Void Strategist", "price": 600,
+		"color": Color(0.12, 0.08, 0.2), "accent": Color(0.85, 0.35, 1.0), "fx": Color(0.85, 0.4, 1.0),
+		"extra": "eclipse", "aura": Color(0.8, 0.35, 1.0),
+		"desc": "He plays his game from outside the stars. Purple runes and orbiting rings."},
+	"lirael": {"id": "lirael_aurora", "name": "Aurora Dancer", "price": 600,
+		"color": Color(0.35, 0.3, 0.6), "accent": Color(0.4, 1.0, 0.75), "fx": Color(0.45, 1.0, 0.8),
+		"extra": "wings", "aura": Color(0.5, 1.0, 0.8),
+		"desc": "She dances in the northern lights, with wings of green light."},
+	"kestrel": {"id": "kestrel_sunseer", "name": "Sun Seer", "price": 600,
+		"color": Color(0.95, 0.85, 0.6), "accent": Color(1.0, 0.55, 0.2), "fx": Color(1.0, 0.6, 0.25),
+		"extra": "stars", "aura": Color(1.0, 0.7, 0.3),
+		"desc": "Robes of the desert sun. Her rays burn orange."},
+	"selka": {"id": "selka_bloodmoon", "name": "Blood Moon", "price": 600,
+		"color": Color(0.14, 0.08, 0.1), "accent": Color(1.0, 0.2, 0.3), "fx": Color(1.0, 0.25, 0.3),
+		"extra": "neon", "aura": Color(1.0, 0.2, 0.3),
+		"desc": "On the night of the red moon she never misses a mark."},
+	"kaelen": {"id": "kaelen_jade", "name": "Jade General", "price": 600,
+		"color": Color(0.2, 0.45, 0.35), "accent": Color(0.55, 1.0, 0.6), "fx": Color(0.5, 1.0, 0.6),
+		"extra": "crown", "aura": Color(0.5, 1.0, 0.6),
+		"desc": "Jade armour and a spear that sings when it spins."},
+	"ryn": {"id": "ryn_glitch", "name": "Glitch Runner", "price": 600,
+		"color": Color(0.08, 0.1, 0.14), "accent": Color(0.2, 0.9, 1.0), "fx": Color(0.25, 0.9, 1.0),
+		"extra": "neon", "aura": Color(0.2, 0.9, 1.0),
+		"desc": "A broken hologram who cuts between frames."},
+	"azhar": {"id": "azhar_frost", "name": "Frost Wyrm", "price": 600,
+		"color": Color(0.55, 0.75, 0.95), "accent": Color(0.75, 0.97, 1.0), "fx": Color(0.55, 0.9, 1.0),
+		"extra": "ice", "aura": Color(0.7, 0.95, 1.0),
+		"desc": "An ice dragon. His breath freezes instead of burning."},
+	"tamsin": {"id": "tamsin_steam", "name": "Brass Captain", "price": 600,
+		"color": Color(0.45, 0.25, 0.15), "accent": Color(1.0, 0.8, 0.3), "fx": Color(1.0, 0.75, 0.3),
+		"extra": "gold", "aura": Color(1.0, 0.8, 0.35),
+		"desc": "A polished brass cannon and a captain's coat."},
+	"faen": {"id": "faen_spirit", "name": "Spirit Hunter", "price": 600,
+		"color": Color(0.85, 0.92, 1.0), "accent": Color(0.45, 0.85, 1.0), "fx": Color(0.5, 0.85, 1.0),
+		"extra": "antlers", "aura": Color(0.55, 0.9, 1.0),
+		"desc": "A ghost of the old forest with antlers of light."},
 }
 
 ## The skin with this id, or {} (the default look).
