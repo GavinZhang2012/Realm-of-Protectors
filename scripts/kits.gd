@@ -313,8 +313,10 @@ static func attack_bonus(h, t) -> float:
 				g.fx.impact(t.flat_pos() + Vector3(0, 1.3, 0), Color(1.0, 0.6, 0.25), 1.6)
 				Global.sound("gun", t.flat_pos(), 0.0, 0.05)
 		"selka":
-			if t.has_meta("moon_t") and g.time < float(t.get_meta("moon_t")):
-				t.remove_meta("moon_t")
+			# v1.5: the attack pops the bonus once, but the mark stays for Eclipse Rush to use,
+			# so marks from Moon Veil and Lunar Step (where you are already attacking) still refresh it
+			if t.has_meta("moon_t") and g.time < float(t.get_meta("moon_t")) and float(t.get_meta("moon_popped", -1.0)) != float(t.get_meta("moon_t")):
+				t.set_meta("moon_popped", float(t.get_meta("moon_t")))
 				t.take_damage(40.0 + 12.0 * h.level + 0.5 * h.get_ap(), "magic", h)
 				h.mana = minf(h.max_mana, h.mana + h.max_mana * 0.04)
 				g.fx.burst(t.flat_pos() + Vector3(0, 1.2, 0), Color(0.75, 0.85, 1.0), 1.3)

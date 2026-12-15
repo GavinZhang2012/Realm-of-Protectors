@@ -236,6 +236,9 @@ func _process(delta: float) -> void:
 	await _v14_checks()
 	await _v15_checks()
 	await _v15b_checks()
+	_music_checks()
+	_fortified_checks()
+	await _announcer_checks()
 	print("[passivetest] done, %d failure(s)" % fails.size())
 	get_tree().quit()
 
@@ -557,6 +560,20 @@ func _v14_checks() -> void:
 	await _wait(0.7)
 	_check(marked and reset_ok and se.ability_cd[3] > 1.0, "Selka: Eclipse Rush resets on a Moon Mark, and not without one")
 	_remove([se, t2])
+	# v1.5: every one of her skills marks, so each can refresh Eclipse Rush
+	for sl in [0, 1, 2]:
+		var se2 := _ready_hero("selka", spot)
+		var t4 := _target()
+		t4.position = se2.position + Vector3(3.0, 0, 0)
+		se2.cmd_cast(sl, t4.flat_pos() + Vector3(2.0, 0, 0) if sl == 2 else t4.flat_pos(), t4)
+		await _wait(0.6)
+		se2.deliver_attack(t4)   # attacking first (as you would in a fight) must not use up the mark
+		var mk: bool = t4.has_meta("moon_t")
+		se2.ability_cd[3] = 0.0
+		se2.cmd_cast(3, t4.flat_pos(), t4)
+		await _wait(0.7)
+		_check(mk and se2.ability_cd[3] <= 0.01, "Selka: skill %d marks and refreshes Eclipse Rush (marked %s, ult cd %.1f)" % [sl + 1, mk, se2.ability_cd[3]])
+		_remove([se2, t4])
 
 	# Veyl: a rune trap goes off under an enemy; 3 Rune Marks root
 	var ve := _ready_hero("veyl", spot)
@@ -754,3 +771,71 @@ func _v15b_checks() -> void:
 	_check(faen_ok and "kestrel" in Protectors.for_role("ranger") and not "kaelen" in Protectors.for_role("vanguard"), "flex: Faen jungles with his bow, Kestrel can play Gold Lane, Kaelen is Stalker only")
 	# Gold Lane Protectors hit harder with basic attacks than before
 	_check(float(Protectors.LIST["lyra"]["mods"].get("ad", 0.0)) > 0.0 and float(Protectors.LIST["azhar"]["mods"]["ad"]) >= 7.0, "Gold Lane: more attack damage, less skill damage")
+
+## v1.5: background music loads from the music folder (if a file is there) and a missing track is no error.
+func _music_checks() -> void:
+	var none = Music.load_track("no_such_track")
+	var has_file := false
+	for ext in Music.EXTS:
+		if FileAccess.file_exists(ProjectSettings.globalize_path(Music.FOLDER + "menu." + ext)):
+			has_file = true
+	var menu = Music.load_track("menu")
+	_check(none == null and (not has_file or (menu != null and menu.get_length() > 0.5)) and Global.music != null,
+		"music: the menu track loads when present (%s), a missing track is ignored" % ("found" if has_file else "no file"))
+	# v1.5: the original theme composed in code
+	var t0 := Time.get_ticks_msec()
+	var w := Music.compose()
+	var ms := Time.get_ticks_msec() - t0
+	var loud := 0
+	for i in range(0, w.data.size() - 1, 200):
+		if absi(w.data.decode_s16(i)) > 2000:
+			loud += 1
+	_check(absf(w.get_length() - 48.0) < 0.1 and w.loop_mode == AudioStreamWAV.LOOP_FORWARD and loud > 500,
+		"music: the built-in theme is 48 s, loops and is not silent (composed in %d ms)" % ms)
+
+## v1.5: towers are Fortified - Protectors deal 30% damage to them without their own minions nearby.
+func _fortified_checks() -> void:
+	var tw = game.outer_tower(1, "mid")
+	var was_inv: bool = tw.invulnerable
+	tw.invulnerable = false
+	var h := _make("kaida", 0, game.nav.nearest_free(tw.flat_pos() + Vector3(0, 0, 6)))
+	# clear any real minions around it first
+	for u in game.units:
+		if u.kind == "minion" and u.flat_pos().distance_to(tw.flat_pos()) < 20.0:
+			u.dead = true
+	var hp0: float = tw.hp
+	tw.take_damage(500.0, "true", h, false)
+	var alone: float = hp0 - tw.hp
+	var m := Minion.new()
+	m.init_minion(game, 0, "melee", "mid", 0.0)
+	m.position = game.nav.nearest_free(tw.flat_pos() + Vector3(3, 0, 0))
+	game.add_unit(m)
+	var hp1: float = tw.hp
+	tw.take_damage(500.0, "true", h, false)
+	var covered: float = hp1 - tw.hp
+	_check(alone > 0.0 and absf(alone / covered - Unit.FORTIFIED_MULT) < 0.02,
+		"towers: Fortified without minions (%.0f vs %.0f damage)" % [alone, covered])
+	tw.hp = tw.max_hp
+	tw.invulnerable = was_inv
+	m.dead = true
+	_remove([h])
+
+## v1.5 announcer: first blood, then multi-kills within 10 s, and the fanfares exist.
+func _announcer_checks() -> void:
+	var k := _make("kaida", 0, spot)
+	var vs: Array = []
+	for i in 3:
+		var v := _make("lyra", 1, spot + Vector3(2.0 + i, 0, 0))
+		vs.append(v)
+	game.first_blood = false
+	var keys: Array = []
+	for v in vs:
+		v.die(k)
+		keys.append(game.last_announce)
+	var sounds_ok := true
+	for s in ["ann_first_blood", "ann_double", "ann_triple", "ann_quadra", "ann_ace", "ann_spree", "ann_shutdown", "ann_enemy"]:
+		if not Global.sfx.streams.has(s):
+			sounds_ok = false
+	_check(keys[0] == "first_blood" and keys[1] == "double" and keys[2] in ["triple", "ace"] and sounds_ok,
+		"announcer: %s, all fanfares built" % ", ".join(keys))
+	_remove([k] + vs)

@@ -42,6 +42,7 @@ var guide_step: int = 0   # v1.5: start the guide at this chapter (--guide-step=
 var guide := ""          # v1.1: Hero Guide for this Protector id (Test Mode plays it)  (--guide=id)
 var passivetest := false   # --passivetest: scripted check of every Protector passive (runs in Test Mode)
 var sfx: Sfx               # sound effects player (scripts/audio/sfx.gd); --mute silences it
+var music: Music        # v1.5: background music (music/menu.ogg|mp3|wav, not in git)
 
 # ------------------------------------------------------------------ v1.0 control settings
 ## Saved in user://settings.cfg. Movement: 0 = mouse (right-click), 1 = WASD keys (right-click still works).
@@ -130,6 +131,7 @@ func save_settings() -> void:
 		c.set_value("binds", a, binds[a])
 	c.set_value("game", "quality", quality)
 	c.set_value("game", "volume", sfx.volume if sfx else 0.8)
+	c.set_value("game", "music", music.level if music else 0.6)
 	c.save(SETTINGS_PATH)
 
 func load_settings() -> void:
@@ -153,6 +155,8 @@ func load_settings() -> void:
 		set_quality(int(c.get_value("game", "quality", quality)))
 	if sfx:
 		sfx.volume = float(c.get_value("game", "volume", sfx.volume))
+	if music:
+		music.level = float(c.get_value("game", "music", music.level))
 
 # ------------------------------------------------------------------ profile: coins and skins (v1.2)
 ## Coins are earned by winning matches and spent on skins in the Skin Shop. The admin copy of the
@@ -291,6 +295,8 @@ func _ready() -> void:
 	_setup_fonts()
 	sfx = Sfx.new()
 	add_child(sfx)
+	music = Music.new()
+	add_child(music)
 	load_settings()
 	load_profile()
 	if cli_skin != "":

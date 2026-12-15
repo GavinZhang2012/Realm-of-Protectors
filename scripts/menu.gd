@@ -29,6 +29,7 @@ func _ready() -> void:
 		Global.start_now = false
 		_start.call_deferred()
 		return
+	Global.music.play("menu")   # v1.5
 	theme = UITheme.get_theme()
 	_build_backdrop()
 	shade = ColorRect.new()
@@ -41,6 +42,8 @@ func _ready() -> void:
 		if a.begins_with("--menushot="):
 			if "--settings" in OS.get_cmdline_user_args():
 				_settings_screen()
+			elif "--training" in OS.get_cmdline_user_args():
+				_training_screen()
 			elif "--guides" in OS.get_cmdline_user_args():
 				_guides_screen()
 			elif "--skins" in OS.get_cmdline_user_args():
@@ -143,43 +146,85 @@ func _main_screen() -> void:
 	shade.color = Color(0.02, 0.03, 0.06, 0.2)
 	var v := VBoxContainer.new()
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_theme_constant_override("separation", 18)
+	v.add_theme_constant_override("separation", 16)
 	screen_root.add_child(v)
 	v.add_child(_heading("REALM OF PROTECTORS", 76))
 	v.add_child(_label("A 3D MOBA  -  4 vs 4  -  three lanes and a jungle", 20, Color(0.86, 0.9, 1.0)))
 	var spacer := Control.new()
 	spacer.custom_minimum_size = Vector2(0, 30)
 	v.add_child(spacer)
-	var play := _btn("Play  -  Single Player vs Bots", Vector2(380, 60), 24)
+	# v1.5: a shorter menu. How to Play, Hero Guides and the Effects Lab / Test Mode live in Training.
+	var play := _btn("PLAY", Vector2(380, 66), 28)
+	play.tooltip_text = "Single player: you and 3 bots against 4 bots."
 	play.pressed.connect(_setup_screen)
-	var how := _btn("How to Play", Vector2(380, 54))
-	how.pressed.connect(_howto_screen)
-	var guides := _btn("Hero Guides  (watch how to play each)", Vector2(380, 54))
-	guides.pressed.connect(_guides_screen)
-	var skins := _btn("Skin Shop  (coins: %s)" % Global.coins_text(), Vector2(380, 54))
+	var train := _btn("Training", Vector2(380, 54))
+	train.tooltip_text = "How to Play, Hero Guides and %s." % ("the Effects Lab" if Global.admin else "Test Mode")
+	train.pressed.connect(_training_screen)
+	var skins := _btn("Skin Shop", Vector2(380, 54))
 	skins.pressed.connect(_skins_screen)
-	var sett := _btn("Settings  (controls and keys)", Vector2(380, 54))
+	var sett := _btn("Settings", Vector2(380, 54))
 	sett.pressed.connect(_settings_screen)
 	var quit := _btn("Quit", Vector2(380, 54))
 	quit.pressed.connect(func(): get_tree().quit())
-	var btns := [play, how, guides, skins, sett, quit]
-	if Global.admin:
-		# v1.2 admin copy: jump straight into the Effects Lab with the current Protector
-		var lab := _btn("EFFECTS LAB  (admin)", Vector2(380, 54))
-		lab.add_theme_color_override("font_color", Color(1.0, 0.6, 0.4))
-		lab.tooltip_text = "Test Mode at level 15 with no cooldowns, every skin unlocked. Press 1-4 to fire effects."
-		lab.pressed.connect(func():
-			Global.practice = true
-			Global.guide = ""
-			Global.effects_lab = true
-			_start())
-		btns.insert(1, lab)
-	for b in btns:
+	for b in [play, train, skins, sett, quit]:
 		var c := CenterContainer.new()
 		c.add_child(b)
 		v.add_child(c)
-	v.add_child(_label("Ranked and multiplayer modes are planned for later versions.", 14, Color(0.75, 0.8, 0.9)))
 	v.add_child(_coin_badge())
+
+# ------------------------------------------------------------------ training hub (v1.5)
+## One place for learning: How to Play, Hero Guides, and the Effects Lab (admin) or Test Mode.
+func _training_screen() -> void:
+	_clear()
+	shade.color = Color(0.02, 0.03, 0.06, 0.45)
+	var v := VBoxContainer.new()
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", 22)
+	screen_root.add_child(v)
+	v.add_child(_heading("TRAINING", 56))
+	v.add_child(_label("Learn the game, watch every Protector in action, or try skills on practice dummies.", 18, Color(0.86, 0.9, 1.0)))
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 24)
+	v.add_child(row)
+	row.add_child(_training_card("How to Play", "The basics: lanes, jungle, towers, items, controls and how to win.", "Read", _howto_screen))
+	row.add_child(_training_card("Hero Guides", "Watch each of the %d Protectors play: every skill, the passive, when they are strong and their best combos." % Protectors.LIST.size(), "Watch", _guides_screen))
+	var pname: String = str(Protectors.LIST.get(Global.player_protector, {}).get("name", "your Protector"))
+	if Global.admin:
+		row.add_child(_training_card("Effects Lab", "Admin: level 15, no cooldowns, every skin. Fire %s's skills to check effects. Pick another Protector on the Play screen." % pname, "Open lab", func():
+			Global.practice = true
+			Global.guide = ""
+			Global.effects_lab = true
+			_start(), Color(1.0, 0.6, 0.4)))
+	else:
+		row.add_child(_training_card("Test Mode", "Try %s's skills on dummies that cannot move. Change your level and turn off cooldowns. Pick another Protector on the Play screen." % pname, "Practice", func():
+			Global.practice = true
+			Global.guide = ""
+			Global.effects_lab = false
+			_start()))
+	var back := _btn("Back", Vector2(200, 50), 20)
+	back.pressed.connect(_main_screen)
+	var bc := CenterContainer.new()
+	bc.add_child(back)
+	v.add_child(bc)
+
+func _training_card(title: String, desc: String, action: String, fn: Callable, col := Color(1, 0.85, 0.5)) -> Control:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	v.custom_minimum_size = Vector2(320, 230)
+	var t := _label(title, 28, col)
+	v.add_child(t)
+	var d := _label(desc, 16, Color(0.86, 0.9, 1.0))
+	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	d.custom_minimum_size = Vector2(320, 110)
+	d.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(d)
+	var b := _btn(action, Vector2(220, 50), 20)
+	b.pressed.connect(fn)
+	var bc := CenterContainer.new()
+	bc.add_child(b)
+	v.add_child(bc)
+	return _panel(v)
 
 # ------------------------------------------------------------------ hero guides (v1.1)
 func _guides_screen() -> void:
@@ -239,7 +284,7 @@ func _guides_screen() -> void:
 			row.add_child(b)
 			grid.add_child(row)
 	var back := _btn("Back", Vector2(220, 54), 20)
-	back.pressed.connect(_main_screen)
+	back.pressed.connect(_training_screen)   # v1.5: back to the Training hub
 	var bc := CenterContainer.new()
 	bc.add_child(back)
 	v.add_child(bc)
@@ -271,7 +316,7 @@ func _howto_screen() -> void:
 	t.fit_content = false
 	t.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	t.add_theme_font_size_override("normal_font_size", 18)
-	t.text = """[b]Goal[/b]: destroy the enemy [color=#ff7070]Core[/color] in their base. Towers guard each lane; a tower is [i]Protected[/i] until the one in front of it falls. The Base Tower unlocks when any Inner Tower falls, and the Core unlocks when the Base Tower falls.
+	t.text = """[b]Goal[/b]: destroy the enemy [color=#ff7070]Core[/color] in their base. Towers guard each lane; a tower is [i]Protected[/i] until the one in front of it falls. The Base Tower unlocks when any Inner Tower falls, and the Core unlocks when the Base Tower falls. Towers and the Core are [i]Fortified[/i]: without your minions next to them, Protectors deal only 30% damage, so push in with a minion wave.
 
 [b]Teams[/b]: 4 Protectors per side, one of each role:
   [color=#9fc5ff]Vanguard[/color] (fighter / tank) - top "Clash Lane"
@@ -296,7 +341,7 @@ func _howto_screen() -> void:
 [b]Jungle[/b]: Azure Sentinel (cooldown buff), Ember Brute (burning attacks), wolves and raptors. The [color=#80d0ff]Storm Drake[/color] (1:30) gives the whole team +5% damage; the [color=#c080ff]Ancient Colossus[/color] (5:00) gives the team a big temporary power boost."""
 	v.add_child(t)
 	var back := _btn("Back", Vector2(200, 46), 20)
-	back.pressed.connect(_main_screen)
+	back.pressed.connect(_training_screen)
 	var c := CenterContainer.new()
 	c.add_child(back)
 	v.add_child(c)
@@ -396,6 +441,8 @@ func _setup_screen() -> void:
 	vol.value_changed.connect(func(x):
 		if Global.sfx:
 			Global.sfx.volume = x
+		if Global.music:
+			Global.music.refresh_volume()
 	)
 	vol.drag_ended.connect(func(_c):
 		Global.sound("hit", null, 0.0, 0.0)
@@ -559,8 +606,9 @@ func _start() -> void:
 		Global.player_role = selected_role
 	if selected_protector != "":
 		Global.player_protector = selected_protector
-	if not Protectors.LIST.has(Global.player_protector) or Protectors.LIST[Global.player_protector]["role"] != Global.player_role:
+	if not Protectors.LIST.has(Global.player_protector) or not Global.player_role in Protectors.roles_of(Global.player_protector):   # v1.5: flex picks are allowed
 		Global.player_protector = Protectors.for_role(Global.player_role)[0]
+	Global.music.stop()
 	get_tree().change_scene_to_file("res://scenes/game.tscn")
 
 # ------------------------------------------------------------------ skin shop (v1.2)

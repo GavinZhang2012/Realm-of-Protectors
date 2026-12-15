@@ -766,21 +766,40 @@ func on_unit_killed(victim, killer) -> void:
 				team_kills[kteam] += 1
 			# bounty: 250 + 60 per kill in the victim's streak (shutdowns pay more)
 			var bounty: int = 250 + mini(victim.streak, 5) * 60
+			# v1.5 announcer: collect what this kill means, then show the biggest one
+			var ann := []   # [priority, key, title, sub]
 			if victim.streak >= 3:
-				announce_all("Shutdown! %s ended %s's streak (+%dg)" % [_hname(kh) if kh != null else "The Realm", victim.display_name, bounty], Color(1, 0.8, 0.3))
+				ann.append([3, "shutdown", "Shutdown", "%s ended %s's streak (+%dg)" % [_hname(kh) if kh != null else "The Realm", victim.display_name, bounty]])
 			victim.streak = 0
+			victim.multi_n = 0
 			if not first_blood and kh != null:
 				first_blood = true
 				bounty += 100
-				announce_all("First Blood!", Color(1, 0.3, 0.3))
+				ann.append([2, "first_blood", "First Blood", "%s drew first blood" % kh.display_name])
 			var assist_list: Array = victim.assist_heroes()
 			if kh != null and kh.team != victim.team:
 				kh.kills += 1
 				kh.streak += 1
 				kh.add_gold(bounty)
 				feed("%s  slew  %s" % [_hname(kh), _hname(victim)], Global.team_color(kh.team))
-				if kh.streak == 3:
-					announce_all("%s is on a killing spree!" % kh.display_name, Global.team_color(kh.team))
+				kh.multi_n = kh.multi_n + 1 if time - kh.multi_t <= MULTI_WINDOW else 1
+				kh.multi_t = time
+				if kh.multi_n >= 2:
+					var mk: int = mini(kh.multi_n, 4)
+					ann.append([3 + mk, ["", "", "double", "triple", "quadra"][mk], ["", "", "Double Kill", "Triple Kill", "Quadra Kill"][mk], kh.display_name])
+				if kh.streak in SPREES:
+					ann.append([1, "spree", SPREES[kh.streak], "%s has %d kills in a row" % [kh.display_name, kh.streak]])
+				var wiped := true
+				for h2 in heroes:
+					if h2.team == victim.team and h2 != victim and not h2.dead:
+						wiped = false
+				if wiped:
+					ann.append([9, "ace", "Ace", "%s team wiped out %s team" % [Global.team_name(kh.team), Global.team_name(victim.team)]])
+				if not ann.is_empty():
+					ann.sort_custom(func(x, y): return x[0] > y[0])
+					_announce(ann[0][1], ann[0][2], ann[0][3], kh.team)
+					for k in range(1, ann.size()):
+						feed("%s  -  %s" % [ann[k][2], ann[k][3]], Global.team_color(kh.team))
 			else:
 				var by := "a tower" if killer != null and is_instance_valid(killer) and killer.kind == "tower" else "the Realm"
 				if killer != null and is_instance_valid(killer) and killer.kind == "minion":
@@ -826,6 +845,30 @@ func _hname(h) -> String:
 func feed(text: String, c: Color) -> void:
 	if hud:
 		hud.feed(text, c)
+
+const MULTI_WINDOW := 10.0
+const SPREES := {3: "Killing Spree", 5: "Rampage", 7: "Legendary"}
+var _voices: Dictionary = {}
+var last_announce := ""   # for tests
+
+## v1.5 announcer: a big banner and a fanfare (a darker one when the enemy team scores).
+## Optional voice lines: put sounds/announcer/<key>.ogg (first_blood, double, triple, quadra,
+## ace, spree, shutdown) in the project and they play over the fanfare.
+func _announce(key: String, title: String, sub: String, team: int) -> void:
+	last_announce = key
+	var c: Color = Global.team_color(team)
+	if hud:
+		hud.kill_banner(title, sub, c)
+		hud.feed("%s  -  %s" % [title, sub], c)
+	if Global.sfx == null:
+		return
+	var good: bool = player == null or team == player.team
+	Global.sfx.play("ann_" + key if good else "ann_enemy", null, -1.0, 0.0, 0)
+	if not _voices.has(key):
+		_voices[key] = Music.load_file("res://sounds/announcer/" + key, false)
+	if _voices[key] != null:
+		Global.sfx.streams["voice_" + key] = _voices[key]
+		Global.sfx.play("voice_" + key, null, 2.0, 0.0, 0)
 
 func announce_all(text: String, c: Color) -> void:
 	if hud:

@@ -77,6 +77,8 @@ var attack_move: bool = false
 var attack_move_dest: Vector3
 var acquire_t: float = 0.0
 var streak: int = 0              # kills since last death (raises this Protector's bounty)
+var multi_n: int = 0             # v1.5: kills in the current multi-kill (each within 10 s of the last)
+var multi_t: float = -100.0
 var total_gold: float = 0.0      # all gold earned (for comeback maths)
 var damage_log: Dictionary = {}   # enemy hero -> last time they hit us
 var base_stats: Dictionary
@@ -1256,6 +1258,19 @@ func perform_attack(t) -> void:
 func anim_cast(t: String) -> void:
 	var st := str(pdata["style"])
 	var melee := st in ["fighter", "beast", "tank", "assassin"]
+	if bool(pdata.get("light", false)):
+		# v1.5 light heroes: quick cuts and short hops instead of slams and big wind-ups
+		var cut := "swing2" if st == "assassin" else "swing"
+		match t:
+			"projectile":
+				play_pose("bow" if st == "archer" else cut, 0.3)
+			"leap":
+				play_pose("leap", 0.5)
+			"aoe_target", "blink", "buff":
+				play_pose("cast_fwd" if st == "archer" else cut, 0.28)
+			_:
+				play_pose(cut, 0.3)
+		return
 	match t:
 		"projectile":
 			play_pose("gun" if st == "gunner" else ("bow" if st == "archer" else "cast_fwd"), 0.45)

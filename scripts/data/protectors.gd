@@ -146,7 +146,7 @@ const LIST := {
 	},
 	# ---------------------------------------------------------------- STALKER
 	"vex": {
-		"name": "Vex", "title": "the Nightfang", "role": "stalker", "style": "assassin",
+		"name": "Vex", "title": "the Nightfang", "role": "stalker", "light": true, "style": "assassin",
 		"difficulty": 3, "rating": {"damage": 8, "survival": 5, "control": 2, "mobility": 8},
 		"color": Color(0.25, 0.25, 0.32), "accent": Color(0.9, 0.2, 0.35),
 		"lore": "A shadow that hunts other hunters.",
@@ -404,12 +404,12 @@ const LIST := {
 	},
 	# ---------------------------------------------------------------- STALKER (advanced)
 	"selka": {
-		"name": "Selka", "title": "the Moonblade", "role": "stalker", "style": "assassin", "look": "crescent",
+		"name": "Selka", "title": "the Moonblade", "role": "stalker", "light": true, "style": "assassin", "look": "crescent",
 		"difficulty": 5, "rating": {"damage": 8, "survival": 4, "control": 4, "mobility": 10},
 		"color": Color(0.32, 0.34, 0.6), "accent": Color(0.75, 0.85, 1.0),
 		"lore": "She dances from foe to foe by moonlight and never touches the ground for long.",
 		"mods": {"ap": 10.0},
-		"passive": {"name": "Lunar Mark", "desc": "Your abilities put a Moon Mark on enemies for 5 s. A basic attack on a marked enemy pops it for (40 + 12 per level + 50% AP) magic damage and restores 4% mana. Eclipse Rush through a marked enemy resets itself."},
+		"passive": {"name": "Lunar Mark", "desc": "Your abilities put a Moon Mark on enemies for 5 s. Your first basic attack on a marked enemy pops it for (40 + 12 per level + 50% AP) magic damage and restores 4% mana. Eclipse Rush through a marked enemy uses the mark and is ready again, so every skill can refresh it."},
 		"abilities": [
 			{"name": "Moon Disc", "type": "projectile", "range": 14.0, "speed": 36.0, "width": 1.5,
 				"dmg": [70, 105, 140, 175], "ap": 0.6, "dtype": "magic", "slow": 0.3, "slow_dur": 1.2,
@@ -428,7 +428,7 @@ const LIST := {
 		],
 	},
 	"kaelen": {
-		"name": "Kaelen", "title": "the Banner Spear", "role": "stalker", "style": "fighter", "look": "spear",
+		"name": "Kaelen", "title": "the Banner Spear", "role": "stalker", "light": true, "style": "fighter", "look": "spear",
 		"difficulty": 4, "rating": {"damage": 7, "survival": 5, "control": 7, "mobility": 9},
 		"color": Color(0.72, 0.52, 0.25), "accent": Color(0.95, 0.3, 0.25), "fx": Color(0.55, 1.0, 0.85),
 		"lore": "A general's spear who vaults over castle walls to strike from behind.",
@@ -447,11 +447,11 @@ const LIST := {
 				"dmg": [65, 100, 135, 170], "ad": 0.75, "dtype": "phys", "slow": 0.3, "slow_dur": 1.0,
 				"cd": [8, 7, 6, 5], "mana": [35, 35, 35, 35],
 				"desc": "Lunge spear-first onto any enemy unit, damaging and slowing it."},
-			{"name": "Whirlwind Spear", "type": "aoe_self", "radius": 5.0, "ticks": 6, "dot_time": 2.4, "follow": true,
+			{"name": "Whirlwind Spear", "type": "aoe_self", "radius": 5.0, "ticks": 4, "dot_time": 1.6, "follow": true,
 				"dmg": [160, 240, 320], "ad": 0.7, "dtype": "phys", "slow": 0.3, "slow_dur": 0.5,
-				"unstoppable": 2.4, "buff": {"ms": 3.0}, "duration": 2.4, "recast": 1, "recast_window": 2.6,
+				"unstoppable": 1.6, "buff": {"ms": 3.0}, "duration": 1.6, "recast": 1, "recast_window": 2.2,
 				"cd": [75, 65, 55], "mana": [100, 100, 100],
-				"desc": "Spin your spear for 2.4 s (Unstoppable and much faster), cutting enemies around you. Press again to finish with Skyward Thrust, a long dash.",
+				"desc": "Spin your spear for 1.6 s (Unstoppable and much faster), cutting enemies around you. Press again to finish with Skyward Thrust, a long dash.",
 				"stages": [
 					{"name": "Skyward Thrust", "type": "dash", "dist": 10.0, "dash_speed": 46.0, "hit_radius": 2.4,
 						"dmg": [90, 135, 180], "ad": 0.5, "dtype": "phys", "cd": [75, 65, 55], "mana": [0, 0, 0],
@@ -461,7 +461,7 @@ const LIST := {
 		],
 	},
 	"ryn": {
-		"name": "Ryn", "title": "the Riftblade", "role": "stalker", "style": "assassin", "look": "katana",
+		"name": "Ryn", "title": "the Riftblade", "role": "stalker", "light": true, "style": "assassin", "look": "katana",
 		"difficulty": 4, "rating": {"damage": 9, "survival": 3, "control": 3, "mobility": 9},
 		"color": Color(0.2, 0.18, 0.26), "accent": Color(0.62, 0.35, 1.0),
 		"lore": "A swordsman who cuts holes in the world and steps through them.",
@@ -540,7 +540,7 @@ const LIST := {
 		],
 	},
 	"faen": {
-		"name": "Faen", "title": "the Shiftbow", "role": "ranger", "style": "archer", "look": "shiftbow",
+		"name": "Faen", "title": "the Shiftbow", "role": "ranger", "light": true, "style": "archer", "look": "shiftbow",
 		"difficulty": 5, "rating": {"damage": 9, "survival": 5, "control": 4, "mobility": 7},
 		"color": Color(0.28, 0.52, 0.3), "accent": Color(0.85, 1.0, 0.6), "fx": Color(0.4, 1.0, 0.5), "roles": ["stalker"],
 		"lore": "A forest hunter whose bow folds into twin blades.",

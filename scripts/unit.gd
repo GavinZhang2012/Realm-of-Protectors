@@ -347,6 +347,15 @@ func _on_cc() -> void:
 
 # ------------------------------------------------------------------ damage
 ## Returns damage actually dealt to health + shield.
+const FORTIFIED_MULT := 0.3
+
+## v1.5: overridden by structures (are minions of `team` close enough to siege this?).
+func has_minion_cover(_team: int) -> bool:
+	return true
+
+func _fortified_fx() -> void:
+	pass
+
 func take_damage(amount: float, dtype: String, source, show_number := true) -> float:
 	if dead or invulnerable or amount <= 0.0:
 		return 0.0
@@ -367,6 +376,10 @@ func take_damage(amount: float, dtype: String, source, show_number := true) -> f
 		dmg *= 1.0 + maxf(0.0, game.time / 60.0 - 2.0) * 0.32
 		if source != null and is_instance_valid(source) and source.kind == "minion":
 			dmg *= 1.5
+		# v1.5 Fortified: without the attacker's minions nearby, Protectors deal 70% less to structures
+		if source != null and is_instance_valid(source) and source.kind == "hero" and not has_minion_cover(source.team):
+			dmg *= FORTIFIED_MULT
+			_fortified_fx()
 	# v0.7: Protector passives that boost outgoing damage (e.g. Vex: Predator)
 	if source != null and is_instance_valid(source) and source.kind == "hero":
 		dmg *= source.passive_mult(self)

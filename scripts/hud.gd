@@ -58,6 +58,7 @@ func _process(delta: float) -> void:
 		flash_t[i] = maxf(0.0, flash_t[i] - rd)
 	flash_fx["t"] = maxf(0.0, float(flash_fx["t"]) - rd)
 	ult_fx["t"] = maxf(0.0, float(ult_fx["t"]) - rd)
+	kill_fx["t"] = maxf(0.0, float(kill_fx["t"]) - rd)
 	_item_reminder(rd)
 	if shop_panel.visible:
 		shop_refresh_t -= rd
@@ -101,7 +102,33 @@ func flash(c: Color, a: float, dur := 0.3) -> void:
 func ult_banner(title: String, sub: String, c: Color) -> void:
 	ult_fx = {"t": 1.35, "title": title.to_upper(), "sub": sub, "c": c}
 
+## v1.5 announcer: a big centred title that pops in (First Blood, Double Kill, Ace...).
+func kill_banner(title: String, sub: String, c: Color) -> void:
+	kill_fx = {"t": KILL_DUR, "title": title.to_upper(), "sub": sub, "c": c}
+
+const KILL_DUR := 2.2
+var kill_fx := {"t": 0.0, "title": "", "sub": "", "c": Color(1, 1, 1)}
+
+func _draw_kill_banner() -> void:
+	var t: float = KILL_DUR - float(kill_fx["t"])
+	var c: Color = kill_fx["c"]
+	var a := minf(clampf(t / 0.12, 0.0, 1.0), clampf(float(kill_fx["t"]) / 0.4, 0.0, 1.0))
+	var pop := 1.0 + 0.35 * maxf(0.0, 1.0 - t / 0.18)   # starts big and settles
+	var cx := overlay.size.x * 0.5
+	var y := overlay.size.y * 0.2
+	var hw := 260.0
+	var plate := PackedVector2Array([Vector2(cx - hw - 30, y + 36), Vector2(cx - hw, y), Vector2(cx + hw, y), Vector2(cx + hw + 30, y + 36), Vector2(cx + hw, y + 78), Vector2(cx - hw, y + 78)])
+	overlay.draw_colored_polygon(plate, Color(0.03, 0.03, 0.06, 0.75 * a))
+	overlay.draw_polyline(plate + PackedVector2Array([plate[0]]), Color(c.r, c.g, c.b, a), 2.5, true)
+	var tf: Font = Global.title_font if Global.title_font != null else font
+	var fs := int(42 * pop)
+	overlay.draw_string(tf, Vector2(cx - 400 + 3, y + 50 + 3), str(kill_fx["title"]), HORIZONTAL_ALIGNMENT_CENTER, 800, fs, Color(0, 0, 0, 0.6 * a))
+	overlay.draw_string(tf, Vector2(cx - 400, y + 50), str(kill_fx["title"]), HORIZONTAL_ALIGNMENT_CENTER, 800, fs, Color(c.lerp(Color.WHITE, 0.55), a))
+	overlay.draw_string(font, Vector2(cx - 400, y + 72), str(kill_fx["sub"]), HORIZONTAL_ALIGNMENT_CENTER, 800, 16, Color(0.9, 0.92, 1.0, a))
+
 func _draw_fx_overlays() -> void:
+	if kill_fx["t"] > 0.0:
+		_draw_kill_banner()
 	if flash_fx["t"] > 0.0:
 		var fc: Color = flash_fx["c"]
 		fc.a = float(flash_fx["a"]) * float(flash_fx["t"]) / float(flash_fx["dur"])
@@ -503,6 +530,9 @@ func _draw_world_bars() -> void:
 		elif u.structure:
 			if u.invulnerable:
 				_text(Vector2(r.position.x, r.position.y - 4), "Protected", 12, Color(0.8, 0.8, 0.9), HORIZONTAL_ALIGNMENT_CENTER, w)
+			elif u.team != game.player.team and game.player.flat_pos().distance_to(u.flat_pos()) < 22.0 and not u.has_minion_cover(game.player.team):
+				# v1.5: tell the player why their hits are weak
+				_text(Vector2(r.position.x - 40, r.position.y - 4), "Fortified - bring minions", 12, Color(0.55, 0.8, 1.0), HORIZONTAL_ALIGNMENT_CENTER, w + 80)
 		elif u.kind == "monster" and (u.is_boss or u.max_hp > 1500):
 			_text(Vector2(r.position.x - 20, r.position.y - 4), u.display_name, 13, Color(1, 0.85, 0.5), HORIZONTAL_ALIGNMENT_CENTER, w + 40)
 		if u == selected:

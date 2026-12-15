@@ -222,7 +222,14 @@ func _environment() -> void:
 	env.adjustment_enabled = true
 	env.adjustment_brightness = 1.0
 	env.adjustment_contrast = 1.06
-	env.adjustment_saturation = 1.14
+	env.adjustment_saturation = 1.08   # v1.5: was 1.14 (greens looked neon)
+	if quality >= 2:
+		# v1.5: soft contact shadows where trees, rocks, towers and units meet the ground
+		env.ssao_enabled = true
+		env.ssao_radius = 1.6
+		env.ssao_intensity = 1.0
+		env.ssao_power = 1.4
+		env.ssao_light_affect = 0.0
 	var we := WorldEnvironment.new()
 	we.environment = env
 	parent.add_child(we)
@@ -280,6 +287,8 @@ func _ground() -> void:
 func _walls_and_forest() -> void:
 	var rocks := Mesher.new()
 	var pines: Array = []
+	var poplars: Array = []   # v1.5
+	var tints_pp: Array = []
 	var rounds: Array = []
 	var golds: Array = []
 	var blossoms: Array = []
@@ -353,9 +362,12 @@ func _walls_and_forest() -> void:
 				var s := randf_range(1.0, 1.65) * (1.0 + clampf((d - 10.0) / 40.0, 0.0, 0.4))
 				var xf := Transform3D(Basis(Vector3.UP, randf() * TAU).scaled(Vector3.ONE * s), Vector3(tx, 0, tz))
 				var roll := randf()
-				if roll < 0.5:
+				if roll < 0.44:
 					pines.append(xf)
 					tints_p.append(_tint(0.15))
+				elif roll < 0.54:
+					poplars.append(xf)
+					tints_pp.append(_tint(0.15))
 				elif roll < 0.9:
 					rounds.append(xf)
 					tints_r.append(_tint(0.15))
@@ -380,6 +392,7 @@ func _walls_and_forest() -> void:
 			tints_b.append(_tint(0.1))
 	var tmat := Props.tree_material()
 	Props.scatter(parent, Props.pine(), tmat, pines, tints_p, true)
+	Props.scatter(parent, Props.poplar(), tmat, poplars, tints_pp, true)
 	Props.scatter(parent, Props.round_tree("green"), tmat, rounds, tints_r, true)
 	Props.scatter(parent, Props.round_tree("gold"), tmat, golds, tints_g, true)
 	Props.scatter(parent, Props.round_tree("blossom"), tmat, blossoms, tints_b, true)

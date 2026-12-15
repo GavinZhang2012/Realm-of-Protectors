@@ -178,11 +178,12 @@ static func cast_fx(h, a: Dictionary, slot: int, origin: Vector3, point: Vector3
 				fx.rays(e7 + up, col, 5.0, 8)
 		"Whirlwind Spear":
 			var wr2: WeakRef = weakref(h)
-			for k in 6:
-				g.schedule(k * 0.4, func():
+			# v1.5: quick thin cuts every 0.2 s (lighter than slow heavy rings)
+			for k in int(float(a.get("dot_time", 1.6)) / 0.2):
+				g.schedule(k * 0.2, func():
 					var hh = wr2.get_ref()
 					if hh != null and not hh.dead:
-						fx.swoosh(hh.flat_pos() + up, Vector3(1, 0, 0).rotated(Vector3.UP, k * 1.1), float(a.get("radius", 5.0)) * 0.9, col, 300.0, 0.3, 8.0, 0.3))
+						fx.swoosh(hh.flat_pos() + up, Vector3(1, 0, 0).rotated(Vector3.UP, k * 2.3), float(a.get("radius", 5.0)) * (0.7 + 0.2 * (k % 2)), col.lightened(0.25), 220.0, 0.12, 10.0, 0.18))
 		# ------------------------------------------------------------ Ryn (violet rifts)
 		"Phase Cut", "Rift Step":
 			var e8: Vector3 = _dash_end(g, origin, dir, a)

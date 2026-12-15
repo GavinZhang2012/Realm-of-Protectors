@@ -41,6 +41,23 @@ func _ready() -> void:
 	_option(grid, "Casting", Global.CAST_MODE_NAMES, Global.cast_mode, func(i):
 		Global.cast_mode = i
 		Global.save_settings())
+	# v1.5: music volume (the menu theme in the music folder)
+	var ml := Label.new()
+	ml.text = "Music"
+	ml.add_theme_font_size_override("font_size", 18)
+	grid.add_child(ml)
+	var ms := HSlider.new()
+	ms.min_value = 0.0
+	ms.max_value = 1.0
+	ms.step = 0.05
+	ms.value = Global.music.level if Global.music else 0.6
+	ms.custom_minimum_size = Vector2(220, 30)
+	ms.value_changed.connect(func(x):
+		if Global.music:
+			Global.music.level = x
+			Global.music.refresh_volume())
+	ms.drag_ended.connect(func(_c): Global.save_settings())
+	grid.add_child(ms)
 	var kh := Label.new()
 	kh.text = "Key bindings  (click a key, then press the new one)"
 	kh.add_theme_font_size_override("font_size", 16)

@@ -37,13 +37,25 @@ static func foliage_material(sway: float, sway_start: float, soft: float, key: S
 		return m)
 
 static func tree_material() -> ShaderMaterial:
-	return foliage_material(0.025, 1.6, 0.35, "tree")
+	var m: ShaderMaterial = foliage_material(0.025, 1.6, 0.3, "tree")
+	# v1.5: shade toward the ground, colour patches across the forest, light through leaves
+	m.set_shader_parameter("ao_height", 4.5)
+	m.set_shader_parameter("ao_min", 0.5)
+	m.set_shader_parameter("variation", 0.7)
+	m.set_shader_parameter("translucency", 0.25)
+	m.set_shader_parameter("rim_strength", 0.08)
+	return m
 
 static func grass_material() -> ShaderMaterial:
 	return foliage_material(0.22, 0.0, 0.85, "grass")
 
 static func bush_material() -> ShaderMaterial:
-	return foliage_material(0.03, 0.4, 0.4, "bush")
+	var m: ShaderMaterial = foliage_material(0.03, 0.4, 0.4, "bush")
+	m.set_shader_parameter("ao_height", 0.9)
+	m.set_shader_parameter("ao_min", 0.5)
+	m.set_shader_parameter("variation", 0.6)
+	m.set_shader_parameter("translucency", 0.2)
+	return m
 
 ## Soft round dot used by every particle and glow sprite.
 static func soft_dot() -> Texture2D:
@@ -181,42 +193,80 @@ static func _cone(r: float, h: float, segs: int) -> CylinderMesh:
 static func _xf(pos: Vector3, rot_y := 0.0, scale := Vector3.ONE) -> Transform3D:
 	return Transform3D(Basis(Vector3.UP, rot_y).scaled(scale), pos)
 
+## v1.5 trees: layered, drooping boughs (dark inside, lighter tips), a root flare and a bent tip.
 static func pine() -> ArrayMesh:
 	return _cached("pine", func():
 		var m := Mesher.new()
-		m.add(Models.cyl(0.14, 0.26, 2.0, 6), _xf(Vector3(0, 1.0, 0)), Color(0.33, 0.22, 0.14), true)
-		var tiers := [[1.75, 2.1, 1.75], [1.42, 1.9, 2.75], [1.05, 1.65, 3.7], [0.62, 1.3, 4.55]]
+		var bark := Color(0.3, 0.2, 0.13)
+		m.add(Models.cyl(0.12, 0.24, 2.4, 7), _xf(Vector3(0, 1.2, 0)), bark, true, 0.0, 0.05)
+		m.add(Models.cyl(0.24, 0.42, 0.35, 7), _xf(Vector3(0, 0.17, 0)), bark.darkened(0.2), true, 0.0, 0.1)
+		# dark core so gaps between boughs read as depth
+		m.add(_cone(1.2, 4.2, 7), _xf(Vector3(0, 3.3, 0)), Color(0.05, 0.13, 0.08), true)
+		var tiers := [[1.95, 1.5, 1.55], [1.72, 1.45, 2.3], [1.48, 1.35, 3.0], [1.22, 1.25, 3.7], [0.95, 1.1, 4.35], [0.62, 1.0, 4.95]]
 		for i in tiers.size():
 			var t: Array = tiers[i]
-			var lo := Color(0.13, 0.31, 0.16).lerp(Color(0.16, 0.37, 0.19), i / 3.0)   # v1.0: were almost black
-			var hi := Color(0.3, 0.54, 0.27).lerp(Color(0.4, 0.63, 0.31), i / 3.0)
-			m.add(_cone(t[0], t[1], 8), _xf(Vector3(0, t[2], 0), i * 0.45), lo, true, 0.0, 0.06, hi)
+			var k := float(i) / (tiers.size() - 1)
+			var lo := Color(0.06, 0.17, 0.11).lerp(Color(0.1, 0.24, 0.13), k)
+			var hi := Color(0.22, 0.42, 0.24).lerp(Color(0.36, 0.55, 0.3), k)
+			var tilt := Basis(Vector3(cos(i * 2.1), 0, sin(i * 2.1)), 0.06)
+			var xf := Transform3D(tilt * Basis(Vector3.UP, i * 0.7), Vector3(0, t[2], 0))
+			m.add(_cone(t[0], t[1], 9), xf, lo, true, 0.0, 0.16, hi)
+		m.add(_cone(0.22, 0.7, 6), Transform3D(Basis(Vector3(1, 0, 0), 0.12), Vector3(0.03, 5.6, 0)), Color(0.36, 0.55, 0.3), true)
 		return m.commit())
 
-## variant: "green", "gold" (autumn), "blossom" (pink)
+## Tall narrow cypress-like tree (v1.5), for skyline variety.
+static func poplar() -> ArrayMesh:
+	return _cached("poplar", func():
+		var m := Mesher.new()
+		m.add(Models.cyl(0.1, 0.2, 2.0, 6), _xf(Vector3(0, 1.0, 0)), Color(0.32, 0.23, 0.15), true)
+		var lo := Color(0.07, 0.18, 0.08)
+		var hi := Color(0.3, 0.47, 0.18)
+		var blobs := [[0, 2.4, 0, 1.0, 1.15], [0.15, 3.4, 0.1, 0.95, 1.25], [-0.1, 4.4, -0.05, 0.82, 1.2], [0.05, 5.3, 0.1, 0.62, 1.15], [0, 6.0, 0, 0.38, 1.2]]
+		for bl in blobs:
+			var k: float = (bl[1] - 2.4) / 3.6
+			m.add(_sphere(1.0, 7, 5), Transform3D(Basis(Vector3.UP, bl[1]).scaled(Vector3(bl[3], bl[3] * bl[4], bl[3])), Vector3(bl[0], bl[1], bl[2])),
+				lo.lerp(Color(0.12, 0.27, 0.1), k), true, 0.0, 0.2, hi.lerp(Color(0.42, 0.58, 0.24), k))
+		return m.commit())
+
+## variant: "green", "gold" (autumn), "blossom" (pink).
+## v1.5: a clumpy crown of many leaf clusters on visible branches; lower clusters are darker (shade).
 static func round_tree(variant: String) -> ArrayMesh:
 	return _cached("round_" + variant, func():
-		var lo := Color(0.13, 0.29, 0.1)
-		var hi := Color(0.38, 0.58, 0.2)
+		var lo := Color(0.08, 0.2, 0.08)
+		var hi := Color(0.32, 0.5, 0.17)
+		var lo_top := Color(0.14, 0.3, 0.1)
+		var hi_top := Color(0.48, 0.64, 0.24)
 		if variant == "gold":
-			lo = Color(0.36, 0.27, 0.06)
-			hi = Color(0.78, 0.62, 0.2)
+			lo = Color(0.24, 0.15, 0.06)
+			hi = Color(0.56, 0.38, 0.14)
+			lo_top = Color(0.34, 0.23, 0.08)
+			hi_top = Color(0.74, 0.56, 0.24)
 		elif variant == "blossom":
-			lo = Color(0.62, 0.36, 0.48)
-			hi = Color(1.0, 0.8, 0.88)
+			lo = Color(0.5, 0.26, 0.38)
+			hi = Color(0.9, 0.62, 0.74)
+			lo_top = Color(0.66, 0.4, 0.52)
+			hi_top = Color(1.0, 0.86, 0.92)
+		var bark := Color(0.34, 0.24, 0.16)
 		var m := Mesher.new()
-		m.add(Models.cyl(0.16, 0.3, 2.6, 6), _xf(Vector3(0, 1.3, 0)), Color(0.36, 0.25, 0.16), true)
-		m.add(Models.cyl(0.07, 0.1, 1.2, 5), Transform3D(Basis(Vector3(0, 0, 1), 0.7), Vector3(0.4, 2.2, 0)), Color(0.36, 0.25, 0.16), true)
-		var blobs := [[0, 3.2, 0, 1.5], [1.0, 2.8, 0.35, 1.08], [-0.85, 2.95, -0.4, 1.15], [0.15, 4.0, 0.2, 1.05], [-0.3, 2.55, 0.9, 0.95], [0.5, 3.4, -0.8, 0.9]]
+		m.add(Models.cyl(0.16, 0.3, 2.7, 7), _xf(Vector3(0, 1.35, 0)), bark, true, 0.0, 0.05)
+		m.add(Models.cyl(0.3, 0.48, 0.32, 7), _xf(Vector3(0, 0.16, 0)), bark.darkened(0.2), true, 0.0, 0.1)
+		for br in [[0.7, 0.0, 2.3], [0.75, 2.2, 2.5], [0.65, 4.2, 2.2]]:
+			var b := Basis(Vector3.UP, br[1]) * Basis(Vector3(0, 0, 1), br[0])
+			m.add(Models.cyl(0.05, 0.11, 1.4, 5), Transform3D(b, Vector3(0, br[2], 0) + b * Vector3(0, 0.7, 0)), bark, true)
+		var blobs := [[0, 3.3, 0, 1.45], [1.15, 2.9, 0.3, 1.0], [-0.95, 3.0, -0.45, 1.05], [0.2, 2.8, 1.05, 0.95],
+			[-0.3, 2.75, -1.1, 0.9], [0.75, 3.75, -0.7, 0.95], [-0.8, 3.85, 0.6, 0.9], [0.1, 4.45, 0.1, 1.0],
+			[0.95, 4.1, 0.75, 0.7], [-0.6, 4.6, -0.4, 0.7], [0.35, 5.05, -0.2, 0.55]]
 		for bl in blobs:
-			m.add(_sphere(bl[3], 8, 5), _xf(Vector3(bl[0], bl[1], bl[2]), bl[0]), lo, true, 0.0, 0.22, hi)
+			var k: float = clampf((bl[1] - 2.75) / 2.3, 0.0, 1.0)
+			m.add(_sphere(bl[3], 7, 5), _xf(Vector3(bl[0], bl[1], bl[2]), bl[0] * 2.0, Vector3(1.0, 0.85, 1.0)),
+				lo.lerp(lo_top, k), true, 0.0, 0.3, hi.lerp(hi_top, k))
 		return m.commit())
 
 static func bush() -> ArrayMesh:
 	return _cached("bush", func():
 		var m := Mesher.new()
-		var lo := Color(0.1, 0.25, 0.09)
-		var hi := Color(0.32, 0.52, 0.18)
+		var lo := Color(0.07, 0.19, 0.08)
+		var hi := Color(0.3, 0.48, 0.19)
 		for bl in [[0, 0.5, 0, 0.75], [0.6, 0.38, 0.2, 0.55], [-0.55, 0.4, -0.15, 0.6], [0.1, 0.35, -0.55, 0.5]]:
 			m.add(_sphere(bl[3], 7, 4), _xf(Vector3(bl[0], bl[1], bl[2])), lo, true, 0.0, 0.25, hi)
 		return m.commit())

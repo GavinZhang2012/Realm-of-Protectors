@@ -68,6 +68,16 @@ There are now **20 Protectors, 5 per role**. Every Protector has a **difficulty*
 - **Recast** skills glow on the ability bar with the time left and the casts left. Press the key again before it runs out.
 - Each new Protector has a skin (600 coins), a Hero Guide and its own recommended build.
 
+## Fortified towers, Training menu and new trees (v1.5)
+- **Fortified towers**: towers and the Core take only 30% damage from Protectors unless the attacker's own minions are near them. Push with a minion wave to take towers. Hitting a Fortified tower flashes a blue shield, and the label "Fortified - bring minions" shows above it.
+- **Training**: the start screen is now Play, Training, Skin Shop, Settings and Quit. Training holds How to Play, Hero Guides and the Effects Lab (admin copy) or Test Mode.
+- **Graphics**: rebuilt trees (layered drooping pines, clumpy oaks on branches, a new tall cypress), shading toward the ground, colour patches across the forest, light through leaves, softer greens, and ambient occlusion on High quality.
+
+## Menu music and announcer (v1.5)
+- The start screen plays an original theme composed in code (`scripts/audio/music.gd`: D minor, 80 BPM, a 48 s loop with pad, bass, harp, melody and drums). It is generated once on a background thread and cached in the user folder. Volume: Settings > Music.
+- To use your own song instead, put `menu.ogg`, `menu.mp3` or `menu.wav` in a `music` folder. That folder is in `.gitignore`, so it is never uploaded.
+- **Kill announcer**: First Blood, Double / Triple / Quadra Kill (kills within 10 s), Ace (whole enemy team down), Killing Spree / Rampage / Legendary (3 / 5 / 7 in a row) and Shutdown show a big banner with a fanfare (a darker one when the enemy scores). Optional voice lines: add `sounds/announcer/<first_blood|double|triple|quadra|ace|spree|shutdown>.ogg`.
+
 ## Signature effects and flex roles (v1.5)
 - Every Clash Lane Protector has its own effect style and colour: Kaida fire, Brakka amber stone, Rhogar molten rock, Corsa water, Ysolde pink petals or steel-blue blades depending on her stance.
 - **Rhogar** is now a real giant: bigger, tougher and slower, with heavy wind-up skills, and he cannot be knocked back.

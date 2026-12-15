@@ -243,7 +243,7 @@ const LIST := {
 	},
 	"selka": {
 		"how": "Mark enemies with Moon Disc and your other skills, then dash through them with Eclipse Rush. Every marked enemy gives the dash back.",
-		"passive": "Lunar Mark: your abilities mark enemies for 5 s. Attacks pop marks for bonus damage, and Eclipse Rush through a marked enemy resets.",
+		"passive": "Lunar Mark: your abilities mark enemies for 5 s. Your first attack on a mark pops it for bonus damage. Eclipse Rush through any marked enemy (marked by any skill) is ready again.",
 		"tips": [
 			"Moon Disc is thrown from range. Hit someone first to mark them from safety.",
 			"Moon Veil is a small shield and marks everyone around you. Use it in the middle of a group before Eclipse Rush.",
@@ -268,7 +268,7 @@ const LIST := {
 			{"name": "Vault and lunge", "desc": "Spear Vault in, attack for the knock-up, Piercing Lunge, then Wind Step away.",
 				"steps": [["approach", 8.0], ["cast", 0], ["wait", 0.5], ["attack", 1], ["cast", 2], ["wait", 0.3], ["attack", 1], ["cast", 1], ["wait", 0.4]]},
 			{"name": "Storm and thrust", "desc": "Lunge in, spin with Whirlwind Spear, then finish with Skyward Thrust through them.",
-				"steps": [["approach", 7.0], ["cast", 2], ["wait", 0.3], ["cast", 3], ["wait", 1.6], ["cast", 3], ["wait", 0.6]]},
+				"steps": [["approach", 7.0], ["cast", 2], ["wait", 0.3], ["cast", 3], ["wait", 1.2], ["cast", 3], ["wait", 0.6]]},
 		],
 	},
 	"ryn": {

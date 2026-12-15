@@ -95,7 +95,12 @@ static func cast(h, slot: int, aim: Vector3, tgt) -> bool:
 			aoe(h, a, rank, point, col)
 		"aoe_self":
 			aoe(h, a, rank, origin, col)
-			if style == "beast" or style == "fighter":
+			if is_light(h):
+				# v1.5 light heroes: a quick spinning cut, not a ground slam
+				Global.sound("slash", origin, -2.0)
+				for k in 2:
+					g.fx.swoosh(origin + Vector3(0, 1.1, 0), dir.rotated(Vector3.UP, k * PI), float(a["radius"]) * 0.9, col, 520.0, 0.18, 6.0, 0.3)
+			elif style == "beast" or style == "fighter":
 				Global.sound("roar", origin)
 				for k in 3:
 					g.schedule(k * 0.12, func(): g.fx.shockwave(origin, float(a["radius"]) * (0.6 + k * 0.25), col, 0.5))
@@ -134,8 +139,11 @@ static func cast(h, slot: int, aim: Vector3, tgt) -> bool:
 				g.fx.zone(origin, 2.5, col, 0.6)
 			h.start_dash(dest, float(a.get("dash_speed", 30.0)), 0.0, hcb, float(a.get("hit_radius", 1.8)), bool(a.get("stop_on_hero", false)), null)
 			g.fx.trail(origin, dest, col)
-			g.fx.afterimages(h, col, 6, 0.04)
-			g.fx.dust(origin, 1.2, Color(0.55, 0.48, 0.38), 12)
+			if is_light(h):
+				g.fx.afterimages(h, col, 3, 0.03)
+			else:
+				g.fx.afterimages(h, col, 6, 0.04)
+				g.fx.dust(origin, 1.2, Color(0.55, 0.48, 0.38), 12)
 			Global.sound("dash", origin)
 		"blink":
 			var dist := minf(to.length(), float(a["dist"]))
@@ -156,16 +164,25 @@ static func cast(h, slot: int, aim: Vector3, tgt) -> bool:
 				aoe(h, a, rank, h.flat_pos(), col)
 				if slot == 3:
 					ult_impact(h, h.flat_pos(), float(a["radius"]), col)
-				g.fx.cracks(h.flat_pos(), float(a["radius"]))
-				g.fx.dust(h.flat_pos(), float(a["radius"]))
-				Global.sound("quake", h.flat_pos())
-				_shake(g, h.flat_pos(), 0.8)
+				if is_light(h):
+					# v1.5 light heroes land like a feather: a ring and a swish, no quake
+					g.fx.ring(h.flat_pos(), float(a["radius"]), col, 0.3)
+					g.fx.swoosh(h.flat_pos() + Vector3(0, 0.9, 0), dir, float(a["radius"]), col, 360.0, 0.16, 0.0, 0.3)
+					Global.sound("slash", h.flat_pos(), -2.0)
+					_shake(g, h.flat_pos(), 0.12)
+				else:
+					g.fx.cracks(h.flat_pos(), float(a["radius"]))
+					g.fx.dust(h.flat_pos(), float(a["radius"]))
+					Global.sound("quake", h.flat_pos())
+					_shake(g, h.flat_pos(), 0.8)
+			var light := is_light(h)
 			Global.sound("dash", origin)
-			g.fx.dust(origin, 1.5, Color(0.55, 0.48, 0.38), 14)
-			g.fx.afterimages(h, col, 6, 0.06)
+			if not light:
+				g.fx.dust(origin, 1.5, Color(0.55, 0.48, 0.38), 14)
+			g.fx.afterimages(h, col, 3 if light else 6, 0.04 if light else 0.06)
 			var lsp := float(a.get("leap_speed", 26.0))
 			g.fx.telegraph(land, float(a["radius"]), col, land.distance_to(origin) / lsp)
-			h.start_dash(land, lsp, float(a.get("arc", 4.0)), null, 0.0, false, ecb)
+			h.start_dash(land, lsp, float(a.get("arc", 4.0)) * (0.6 if light else 1.0), null, 0.0, false, ecb)
 			if a.get("transform", false):
 				Kits.start_transform(h, a, col)   # v1.5: Azhar takes off as a dragon
 		"target", "target_dash":
@@ -184,8 +201,8 @@ static func cast(h, slot: int, aim: Vector3, tgt) -> bool:
 				if slot == 3:
 					g.fx.sky_blade(victim.flat_pos(), col)
 					g.schedule(0.14, func(): ult_impact(h, victim.flat_pos() if is_instance_valid(victim) else point, 3.0, col))
-				g.fx.blast(victim.flat_pos(), 2.5, col, false)
-				_shake(g, victim.flat_pos(), 0.5)
+				g.fx.blast(victim.flat_pos(), 1.6 if is_light(h) else 2.5, col, false)
+				_shake(g, victim.flat_pos(), 0.15 if is_light(h) else 0.5)
 			else:
 				var vp: Vector3 = victim.flat_pos()
 				var away: Vector3 = (origin - vp)
@@ -314,6 +331,11 @@ static func aoe(h, a: Dictionary, rank: int, pos: Vector3, col: Color) -> void:
 			hit(h, a, rank, u)
 		g.fx.blast(pos, r, col)
 
+## v1.5: quick, agile Protectors (most junglers) get lighter, faster effects: no ground slams,
+## quakes, dust clouds or freeze-frames (set with "light": true in Protectors).
+static func is_light(h) -> bool:
+	return h != null and is_instance_valid(h) and h.kind == "hero" and bool(h.pdata.get("light", false))
+
 ## Shake the camera a little if the effect is near what the player is looking at.
 static func _shake(g, pos: Vector3, amount: float) -> void:
 	if g.camera_rig and g.camera_rig.focus.distance_to(pos) < 30.0:
@@ -418,21 +440,23 @@ static func ult_impact(h, pos: Vector3, r: float, col: Color) -> void:
 	var fx = h.game.fx
 	fx.flare(pos + Vector3(0, 1.2, 0), col, r * 3.0 + 4.0, 0.45)
 	fx.rays(pos + Vector3(0, 0.8, 0), col, r * 1.2 + 2.0, 12, 0.5)
-	fx.energy_pillar(pos, r * 0.35 + 0.6, 9.0, col, 0.55)
-	fx.rune(pos, r * 1.05, col, 0.9, -3.0)
-	fx.scorch(pos, r * 0.9, 3.0)
+	if not is_light(h):
+		fx.energy_pillar(pos, r * 0.35 + 0.6, 9.0, col, 0.55)
+		fx.scorch(pos, r * 0.9, 3.0)
+	fx.rune(pos, r * 1.05, col, 0.9 if not is_light(h) else 0.5, -3.0)
 	if h.pid in ["kaida", "vex", "ysolde", "selka", "ryn", "faen", "rhogar"]:
 		fx.x_slash(pos, col, 2.6)
 	_big_moment(h, pos, col, 0.55)
 
 static func _big_moment(h, pos: Vector3, col: Color, shake: float) -> void:
 	var g = h.game
-	g.fx.light_flash(pos, col, 6.0, 14.0, 0.45)
-	_shake(g, pos, shake)
+	var light := is_light(h)   # v1.5: light heroes get a quick flick, not a freeze-frame
+	g.fx.light_flash(pos, col, 6.0, 14.0, 0.25 if light else 0.45)
+	_shake(g, pos, shake * (0.35 if light else 1.0))
 	if g.fx.near_view(pos):
 		if g.hud != null:
-			g.hud.flash(col.lerp(Color.WHITE, 0.5), 0.22 if h.is_player else 0.1, 0.3)
-		if h.is_player:
+			g.hud.flash(col.lerp(Color.WHITE, 0.5), (0.1 if light else 0.22) if h.is_player else 0.08, 0.18 if light else 0.3)
+		if h.is_player and not light:
 			g.fx.hit_stop(0.06)
 
 ## Cone hit + its shared effects (split out in v1.5 so heavy cones can wind up first).

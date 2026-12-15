@@ -226,3 +226,27 @@ func _nearest_target():
 			bd = d
 			best = u
 	return best
+
+# ------------------------------------------------------------------ v1.5: Fortified
+## A structure is Fortified against a team that has no minions near it: Protectors alone deal
+## only 30% damage (Unit.FORTIFIED_MULT). Bring a minion wave to take towers down.
+func has_minion_cover(team: int) -> bool:
+	var r := get_range() + 4.0
+	var p := flat_pos()
+	for u in game.units:
+		if u.kind == "minion" and not u.dead and u.team == team and u.flat_pos().distance_to(p) <= r:
+			return true
+	return false
+
+var _fort_fx_t: float = -10.0
+
+## A blue shield shimmer when a Protector hits a Fortified structure (at most twice a second).
+func _fortified_fx() -> void:
+	if game.time - _fort_fx_t < 0.5:
+		return
+	_fort_fx_t = game.time
+	var c := Color(0.45, 0.75, 1.0)
+	var top := flat_pos() + Vector3(0, 4.0 if kind == "core" else 5.5, 0)
+	game.fx.ring(flat_pos(), radius + 1.2, c, 0.45)
+	game.fx.flare(top, c, 4.0, 0.25)
+	game.fx.sparks(top, c, 8, 3.0, 0.35, 0.16, true)

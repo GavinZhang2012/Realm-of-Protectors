@@ -131,6 +131,7 @@ func _finish(name: String, b: PackedFloat32Array, gain := 1.0) -> void:
 # ================================================================== the sound list
 func _build_all() -> void:
 	var b: PackedFloat32Array
+	_build_announcer()
 	# --- combat
 	b = _buf(0.16)                                       # melee swing whoosh
 	_noise(b, 0, 0.16, 0.6, 3500, 700, 0.03, 4.0, 400)
@@ -277,3 +278,66 @@ func _build_all() -> void:
 		_tone(b, nn[0], 0.9, nn[1], nn[1], 0.35, 2, 0.02, 2.5)
 	_tone(b, 0.9, 0.9, 131, 131, 0.35, 0, 0.02, 2.0)
 	_finish("defeat", b, 0.55)
+
+# ================================================================== v1.5: announcer stingers
+## A short brass stab: a chord of saw + square tones with a little vibrato.
+func _brass(b: PackedFloat32Array, start: float, dur: float, notes: Array, vol: float, decay := 2.6) -> void:
+	for f in notes:
+		_tone(b, start, dur, f, f, vol, 2, 0.015, decay, 0.004)
+		_tone(b, start, dur, f * 1.003, f * 1.003, vol * 0.6, 1, 0.02, decay, 0.005)
+		_tone(b, start, dur * 0.8, f * 0.5, f * 0.5, vol * 0.5, 0, 0.01, decay)
+
+func _hit_drum(b: PackedFloat32Array, start: float, vol: float) -> void:
+	_tone(b, start, 0.5, 110, 45, vol, 0, 0.002, 6.0)
+	_noise(b, start, 0.12, vol * 0.4, 3000, 600, 0.001, 9.0)
+
+func _cymbal(b: PackedFloat32Array, start: float, dur: float, vol: float) -> void:
+	_noise(b, start, dur, vol, 12000, 6000, 0.004, 3.0, 5000)
+
+## Kill announcer stingers (the banner text says the words). Played by Game._announce.
+func _build_announcer() -> void:
+	var b := _buf(1.3)                                   # first blood: drum, rising minor brass, cymbal
+	_hit_drum(b, 0, 0.9)
+	_brass(b, 0.0, 0.35, [147.0, 220.0], 0.25)
+	_brass(b, 0.2, 0.35, [175.0, 262.0], 0.25)
+	_brass(b, 0.42, 0.85, [294.0, 349.0, 440.0], 0.28, 1.6)
+	_hit_drum(b, 0.42, 1.0)
+	_cymbal(b, 0.42, 0.85, 0.35)
+	_finish("ann_first_blood", b, 0.9)
+	# double / triple / quadra: 2, 3, 4 quick rising major stabs, then a held chord
+	var steps := [[262.0, 330.0, 392.0], [294.0, 370.0, 440.0], [330.0, 415.0, 494.0], [392.0, 494.0, 587.0]]
+	for n in [2, 3, 4]:
+		b = _buf(0.16 * n + 0.9)
+		for k in n:
+			_brass(b, k * 0.16, 0.18, steps[k], 0.22, 5.0)
+			_hit_drum(b, k * 0.16, 0.6)
+		_brass(b, n * 0.16, 0.8, steps[n - 1].map(func(f): return f * 1.0), 0.26, 1.8)
+		_bell(b, n * 0.16, 0.8, steps[n - 1][2] * 2.0, 0.18)
+		_cymbal(b, n * 0.16, 0.7, 0.18 + 0.06 * n)
+		_finish(["", "", "ann_double", "ann_triple", "ann_quadra"][n], b, 0.9)
+	b = _buf(1.9)                                        # ace: a full triumphant chord with bells
+	for k in 3:
+		_hit_drum(b, k * 0.12, 0.7)
+	_brass(b, 0.36, 1.4, [196.0, 262.0, 330.0, 392.0, 523.0], 0.2, 1.1)
+	for k in 4:
+		_bell(b, 0.36 + k * 0.1, 1.0, [1047.0, 1319.0, 1568.0, 2093.0][k], 0.12)
+	_cymbal(b, 0.36, 1.4, 0.4)
+	_finish("ann_ace", b, 0.95)
+	b = _buf(1.0)                                        # killing spree / rampage / legendary: fast arpeggio up
+	for k in 5:
+		_brass(b, k * 0.07, 0.2, [[220.0, 262.0, 330.0, 440.0, 523.0][k]], 0.25, 5.0)
+	_brass(b, 0.35, 0.6, [330.0, 440.0, 523.0, 659.0], 0.22, 2.0)
+	_cymbal(b, 0.35, 0.55, 0.2)
+	_finish("ann_spree", b, 0.85)
+	b = _buf(1.0)                                        # shutdown: a heavy falling hit
+	_hit_drum(b, 0, 1.0)
+	_brass(b, 0.0, 0.8, [233.0, 311.0, 370.0], 0.25, 2.2)
+	_tone(b, 0.0, 0.8, 440, 110, 0.25, 2, 0.01, 2.5)
+	_cymbal(b, 0.0, 0.6, 0.25)
+	_finish("ann_shutdown", b, 0.9)
+	b = _buf(1.1)                                        # the enemy scored: low, ominous
+	_hit_drum(b, 0, 0.8)
+	_brass(b, 0.0, 0.4, [117.0, 139.0], 0.28, 3.0)
+	_brass(b, 0.3, 0.75, [110.0, 131.0, 156.0], 0.28, 2.0)
+	_noise(b, 0.3, 0.6, 0.2, 800, 200, 0.05, 3.0)
+	_finish("ann_enemy", b, 0.8)
