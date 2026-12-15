@@ -675,6 +675,9 @@ func _minimap(extent: float) -> void:
 				var c3 := img.get_pixel(px, py)
 				img.set_pixel(px, py, c3.darkened(0.35))
 	minimap_tex = ImageTexture.create_from_image(img)
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--minimap-png="):
+			img.save_png(arg.substr(14))   # debug: save the minimap picture
 # ================================================================== v1.5: life on the river
 ## Rowboats (one tied up at each dock), small wooden docks, floating barrels, lantern buoys and
 ## driftwood. Pure decoration: none of it blocks movement. Kept off the bridges and boss pits.

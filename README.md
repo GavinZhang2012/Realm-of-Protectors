@@ -8,6 +8,13 @@ Roles: **Vanguard** (top), **Arcanist** (mid), **Stalker** (jungle), **Ranger** 
 - Double-click `run_game.bat`. It needs Godot 4.8: `winget install GodotEngine.GodotEngine`.
 - Or open `project.godot` in Godot and press F5.
 
+## Publishing (v1.5)
+- Build the player version: install the Godot 4.8 export templates (Editor > Manage Export Templates, or put `windows_release_x86_64.exe` in `%APPDATA%Godotxport_templates.8.stable`), then run
+  `godot --headless --export-release "Windows Desktop" export/windows/RealmOfProtectors.exe`.
+- The preset (`export_presets.cfg`) packs everything into one `.exe` with the shield icon and version 1.5.0, and leaves out the `.bat` files, `music/`, `export/` and `publish/`.
+- Zip `RealmOfProtectors.exe` with `publish/README.txt` (use `tar -a -c -f name.zip folder` so the paths work everywhere). Store page text and an upload checklist are in `publish/store_page.md`.
+- The released game starts fullscreen (F11 or Settings > Display switches), has a small Quit button, and ignores `--admin`.
+
 ## Controls
 These are the default keys. **Settings** (main menu, or Esc in a match) lets you switch to **WASD movement**, use **Q W E R** or **Z X C V** for abilities, choose **quick cast** (cast the moment you press the key), and rebind any key. Settings are saved between sessions.
 
@@ -82,7 +89,7 @@ Each of the 21 Protectors has their **own attack sound and a sound for each of t
 A winged hunter who fights from the walls. **Jungle** (Stalker), or **Mid Lane** as a flex pick. 5 stars: the hardest Protector to master.
 - **Two forms.** On the ground: short-range strikes with a little lifesteal. On a wall: long-range bolts (about 10 m) and a different version of every skill. **Once he climbs a wall he stays there**: walking and stuns don't bring him down. Only skill 3 (Wall Drop) or 4 (the ultimate) do, or being knocked out of the sky during Wall Flight. Landing makes his next attack Swoop (bonus damage and a slow).
 - **1 Talon Dive / Sky Dive**: a spirit hawk smashes a small area near you; from the wall it reaches 11 m.
-- **2 Wall Climb / Wall Flight**: leap onto a wall (rocks, jungle walls, the map edge). On the wall: fly to another wall while shooting the nearest enemy - a stun, root, knock-up or silence on the way knocks you out of the sky.
+- **2 Wall Climb / Wall Flight**: leap onto a wall (rocks, jungle walls, the map edge). On the wall you can walk and turn along it, and Wall Flight zooms you to another wall up to 30 m away with only a 0.3 s cooldown (chain walls to gank fast), shooting the nearest enemy - a stun, root, knock-up or silence on the way knocks you out of the sky.
 - **3 Shadow Talon / Wall Drop**: leap onto an enemy; from the wall, drop onto an enemy or any spot within 12 m with a heavy slowing hit (free to cast - your way down).
 - **4 Thousand Talons**: 7 strikes from the air, untargetable, then a dive. From a wall you drop down to do it.
 - Skin: **Snow Owl**. Hero Guide and builds for both roles.
@@ -154,4 +161,4 @@ The full design notes and progress log are in the Obsidian vault: `Projects/Real
 ## Attack range ring, monsters and the map (v1.5)
 - **Your attack range** is shown as a ring under your Protector: faint all the time, brighter when an enemy is in reach. It follows range changes (items, Iskra on a wall). Turn it off with "Show my attack range" on the setup screen.
 - **New monster models**: wolves with a fur ridge and bushy tail, proper raptors (long tail, claws, feather crest), and boulder golems with big fists (crystals on the Azure Sentinel, lava and flames on the Ember Brute).
-- **Map**: 6 more rock walls and 5 more brush patches per side; calmer grass that blends into the ground; lusher brush; a clear teal river (no more tile lines) with flow, soft light patterns and glints; rowboats, docks, floating barrels and driftwood, and lantern buoys.
+- **Map**: 6 more rock walls and 5 more brush patches per side, plus 3 walls and 3 brush patches in each empty strip between a side lane and the map edge; calmer grass that blends into the ground; lusher brush; a clear teal river (no more tile lines) with flow, soft light patterns and glints; rowboats, docks, floating barrels and driftwood, and lantern buoys.

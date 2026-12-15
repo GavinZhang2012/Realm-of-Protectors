@@ -13,7 +13,7 @@ var cam: Camera3D
 var orbit: float = 0.6
 var shade: ColorRect
 var ability_row: HBoxContainer
-var skin_row: HBoxContainer
+var skin_row: VBoxContainer
 
 ## Paints one vector icon (scripts/visuals/icons.gd).
 class IconView extends Control:
@@ -58,19 +58,83 @@ func _ready() -> void:
 				selected_protector = Global.player_protector
 				_loadout_screen()
 			elif "--loading" in OS.get_cmdline_user_args():
-				LoadingScreen.open(get_tree(), Protectors.pick_lineup(Global.player_protector, Global.player_role), "Single Player vs Bots  -  4 vs 4  -  Normal")
+				LoadingScreen.open(get_tree(), Protectors.pick_lineup(Global.player_protector, Global.player_role, "--lp" in OS.get_cmdline_user_args()), "Test Mode  -  practice on dummies" if "--lp" in OS.get_cmdline_user_args() else "Single Player vs Bots  -  4 vs 4  -  Normal")
 			elif "--training" in OS.get_cmdline_user_args():
 				_training_screen()
 			elif "--guides" in OS.get_cmdline_user_args():
 				_guides_screen()
 			elif "--skins" in OS.get_cmdline_user_args():
 				_skins_screen()
+			elif Array(OS.get_cmdline_user_args()).any(func(x): return x.begins_with("--gallery=")):
+				for g in OS.get_cmdline_user_args():
+					if g.begins_with("--gallery="):
+						_gallery(int(g.substr(10)))
 			elif not "--title" in OS.get_cmdline_user_args():
 				_setup_screen()
 			await get_tree().create_timer(1.5).timeout
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png(a.substr(11))
 			get_tree().quit()
+
+## v1.5 debug (--menushot=png --gallery=N): page N of every Protector, default look (front row)
+## and skin (back row), with names, to check models and skins in one picture.
+func _gallery(page: int) -> void:
+	_clear()
+	shade.color = Color(0, 0, 0, 0)
+	var ids: Array = Protectors.LIST.keys()
+	ids.sort()
+	var per := 4
+	var close := false
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--gallery-only="):
+			ids = Array(a.substr(15).split(","))   # close-up of these Protectors
+			close = true
+			per = ids.size()
+	var stage := Node3D.new()
+	stage.position = Vector3(0, 300, 0)
+	add_child(stage)
+	var floor := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(40, 20)
+	floor.mesh = pm
+	var fm := StandardMaterial3D.new()
+	fm.albedo_color = Color(0.25, 0.3, 0.22)
+	floor.material_override = fm
+	stage.add_child(floor)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-50, 30, 0)
+	sun.light_energy = 1.2
+	stage.add_child(sun)
+	for i in per:
+		var k: int = page * per + i
+		if k >= ids.size():
+			break
+		var pd: Dictionary = Protectors.LIST[ids[k]]
+		var x := (i - (per - 1) * 0.5) * 4.4
+		for row in 2:
+			var sk: Dictionary = Skins.for_hero(ids[k]) if row == 1 else {}
+			if row == 1 and sk.is_empty():
+				continue
+			var m := Models.hero(pd, 0, sk)
+			m.position = Vector3(x, 0, -3.2 if row == 1 else 1.2)
+			m.rotation.y = 0.0
+			stage.add_child(m)
+		var lb := Label3D.new()
+		lb.text = "%s\n%s" % [pd["name"], str(Skins.for_hero(ids[k]).get("name", "-"))]
+		lb.font_size = 64
+		lb.pixel_size = 0.006
+		lb.position = Vector3(x, 0.05, 3.6)
+		lb.rotation_degrees = Vector3(-60, 0, 0)
+		stage.add_child(lb)
+	var cam := Camera3D.new()
+	cam.position = Vector3(0, 8.0, 13.5)
+	cam.rotation_degrees = Vector3(-26, 0, 0)
+	cam.fov = 50
+	if close:
+		cam.position = Vector3(0, 4.0, 7.5)
+		cam.rotation_degrees = Vector3(-18, 0, 0)
+	stage.add_child(cam)
+	cam.make_current()
 
 # ------------------------------------------------------------------ 3D backdrop
 func _build_backdrop() -> void:
@@ -151,6 +215,20 @@ func _label(text: String, size: int, c := Color(1, 1, 1)) -> Label:
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	return l
 
+## v1.5: a slightly darker rounded box inside a screen panel (for a section of it).
+func _inset(child: Control) -> PanelContainer:
+	var p := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.0, 0.0, 0.0, 0.3)
+	sb.border_color = Color(0.85, 0.7, 0.4, 0.25)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(10)
+	sb.set_content_margin_all(12)
+	p.add_theme_stylebox_override("panel", sb)
+	p.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	p.add_child(child)
+	return p
+
 ## Section heading in the title font.
 func _heading(text: String, size: int) -> Label:
 	var l := UITheme.title(text, size, UITheme.GOLD_BRIGHT)
@@ -171,32 +249,30 @@ func _main_screen() -> void:
 	var spacer := Control.new()
 	spacer.custom_minimum_size = Vector2(0, 30)
 	v.add_child(spacer)
-	# v1.5: a shorter menu. How to Play, Hero Guides and the Effects Lab / Test Mode live in Training.
+	# v1.5 (user): four big buttons - PLAY, Profile, Skin Shop, Quit. Training is on the Play
+	# screen and Settings is a tab in Profile.
 	var play := _btn("PLAY", Vector2(380, 66), 28)
-	play.tooltip_text = "Single player: you and 3 bots against 4 bots."
+	play.tooltip_text = "Single player: you and 3 bots against 4 bots. Training is in here too."
 	play.pressed.connect(_setup_screen)
-	var train := _btn("Training", Vector2(380, 54))
-	train.tooltip_text = "How to Play, Hero Guides and %s." % ("the Effects Lab" if Global.admin else "Test Mode")
-	train.pressed.connect(_training_screen)
 	var prof := _btn("Profile", Vector2(380, 54))
-	prof.tooltip_text = "Your info, match history and honors."
+	prof.tooltip_text = "Your info, match history, honors and settings."
 	prof.pressed.connect(func(): _profile_screen("info"))
 	var skins := _btn("Skin Shop", Vector2(380, 54))
 	skins.pressed.connect(_skins_screen)
-	# v1.5: at most four big buttons (user request): no Quit (close the window instead),
-	# Settings is a small gear button in the top-left corner.
-	for b in [play, train, prof, skins]:
+	var quit := _btn("Quit", Vector2(380, 54))
+	quit.tooltip_text = "Close the game"
+	quit.pressed.connect(func(): get_tree().quit())
+	for b in [play, prof, skins, quit]:
 		var c := CenterContainer.new()
 		c.add_child(b)
 		v.add_child(c)
 	v.add_child(_coin_badge())
 	screen_root.add_child(_missions_panel())
-	var sett := _btn("⚙  Settings", Vector2(170, 44), 18)
-	sett.tooltip_text = "Sound, graphics, controls and key binds."
-	sett.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	sett.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	sett.pressed.connect(_settings_screen)
-	screen_root.add_child(sett)
+	# version, bottom-left
+	var ver := _label("v" + str(ProjectSettings.get_setting("application/config/version", "1.5")), 14, Color(0.8, 0.82, 0.9, 0.6))
+	ver.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	ver.size_flags_vertical = Control.SIZE_SHRINK_END
+	screen_root.add_child(ver)
 
 ## v1.5: your rank and today's 3 daily missions (right side of the title screen).
 func _missions_panel() -> Control:
@@ -204,45 +280,106 @@ func _missions_panel() -> Control:
 	p.add_theme_stylebox_override("panel", UITheme.box(Color(0.05, 0.06, 0.09, 0.86), UITheme.GOLD.darkened(0.2), 10, 2, 16.0))
 	p.size_flags_horizontal = Control.SIZE_SHRINK_END
 	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	p.custom_minimum_size = Vector2(360, 0)
+	p.custom_minimum_size = Vector2(380, 0)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 6)
+	v.add_theme_constant_override("separation", 10)
 	p.add_child(v)
-	v.add_child(_label("Ranked", 15, Color(0.75, 0.78, 0.85)))
-	v.add_child(_label(Records.rank_text(), 22, Records.rank_color()))
-	v.add_child(HSeparator.new())
-	v.add_child(_label("Daily Missions", 22, UITheme.GOLD_BRIGHT))
+	# rank: one tidy line in its own little box
+	var rk := HBoxContainer.new()
+	rk.alignment = BoxContainer.ALIGNMENT_CENTER
+	rk.add_theme_constant_override("separation", 10)
+	rk.add_child(_label("RANK", 13, Color(0.7, 0.73, 0.8)))
+	rk.add_child(_label(Records.rank_text(), 20, Records.rank_color()))
+	var rbox := _inset(rk)
+	rbox.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	v.add_child(rbox)
+	# title + when the missions change
+	var head := HBoxContainer.new()
+	var ht := _label("Daily Missions", 22, UITheme.GOLD_BRIGHT)
+	ht.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	ht.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(ht)
+	var now := Time.get_time_dict_from_system()
+	var left_min: int = (23 - int(now["hour"])) * 60 + (59 - int(now["minute"]))
+	var rs := _label("new in %dh %02dm" % [left_min / 60, left_min % 60], 13, Color(0.65, 0.68, 0.76))
+	rs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(rs)
+	v.add_child(head)
+	var done_n := 0
 	for ms in Records.daily_list():
-		var row := VBoxContainer.new()
-		row.add_theme_constant_override("separation", 2)
-		var t := _label(("✓  " if ms["done"] else "") + str(ms["text"]), 16, Color(0.6, 1.0, 0.7) if ms["done"] else Color(0.92, 0.92, 0.95))
-		t.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		row.add_child(t)
-		var bar := ProgressBar.new()
-		bar.show_percentage = false
-		bar.max_value = float(ms["goal"])
-		bar.value = float(ms["prog"])
-		bar.custom_minimum_size = Vector2(0, 8)
-		var fill := StyleBoxFlat.new()
-		fill.bg_color = Color(0.45, 0.9, 0.55) if ms["done"] else UITheme.GOLD
-		var bg := StyleBoxFlat.new()
-		bg.bg_color = Color(0.13, 0.14, 0.19)
-		bar.add_theme_stylebox_override("fill", fill)
-		bar.add_theme_stylebox_override("background", bg)
-		row.add_child(bar)
-		var s := _label("Done  -  +%d coins paid" % ms["coins"] if ms["done"] else "%d / %d   -   +%d coins" % [ms["prog"], ms["goal"], ms["coins"]], 13, Color(1, 0.85, 0.45) if not ms["done"] else Color(0.6, 0.9, 0.65))
-		s.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		row.add_child(s)
-		v.add_child(row)
-	v.add_child(_label("New missions every day. Test Mode does not count.", 12, Color(0.6, 0.63, 0.7)))
+		if ms["done"]:
+			done_n += 1
+		v.add_child(_mission_row(ms))
+	var foot := _label("%d / 3 done today  -  Test Mode doesn't count" % done_n, 12, Color(0.6, 0.63, 0.7))
+	v.add_child(foot)
 	return p
+
+## v1.5: one mission: status mark | text, progress and a slim bar | coin reward.
+func _mission_row(ms: Dictionary) -> Control:
+	var done: bool = ms["done"]
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var mark := _label("✓" if done else "•", 20, Color(0.5, 0.95, 0.6) if done else Color(0.85, 0.7, 0.4))
+	mark.custom_minimum_size = Vector2(18, 0)
+	mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(mark)
+	var mid := VBoxContainer.new()
+	mid.add_theme_constant_override("separation", 4)
+	mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(mid)
+	var top := HBoxContainer.new()
+	mid.add_child(top)
+	var t := _label(str(ms["text"]), 15, Color(0.6, 0.95, 0.7) if done else Color(0.93, 0.93, 0.96))
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	top.add_child(t)
+	var goal: int = int(ms["goal"])
+	var prog: int = mini(int(ms["prog"]), goal)
+	var pl := _label("Done" if done else ("%s / %s" % [_short_num(prog), _short_num(goal)]), 13, Color(0.6, 0.9, 0.65) if done else Color(0.75, 0.78, 0.85))
+	pl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top.add_child(pl)
+	var bar := ProgressBar.new()
+	bar.show_percentage = false
+	bar.max_value = float(goal)
+	bar.value = float(prog)
+	bar.custom_minimum_size = Vector2(0, 6)
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = Color(0.45, 0.9, 0.55) if done else UITheme.GOLD
+	fill.set_corner_radius_all(3)
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(0.13, 0.14, 0.19)
+	bg.set_corner_radius_all(3)
+	bar.add_theme_stylebox_override("fill", fill)
+	bar.add_theme_stylebox_override("background", bg)
+	mid.add_child(bar)
+	# reward chip
+	var chip := PanelContainer.new()
+	var cs := StyleBoxFlat.new()
+	cs.bg_color = Color(0.3, 0.24, 0.08, 0.6) if not done else Color(0.12, 0.25, 0.14, 0.6)
+	cs.set_corner_radius_all(8)
+	cs.content_margin_left = 8
+	cs.content_margin_right = 8
+	cs.content_margin_top = 3
+	cs.content_margin_bottom = 3
+	chip.add_theme_stylebox_override("panel", cs)
+	chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	chip.custom_minimum_size = Vector2(64, 0)
+	chip.tooltip_text = "Paid" if done else "Coins when you finish it"
+	chip.add_child(_label("+%d" % int(ms["coins"]), 15, Color(0.6, 0.9, 0.65) if done else Color(1, 0.85, 0.4)))
+	row.add_child(chip)
+	return row
+
+## 15000 -> "15k".
+func _short_num(n: int) -> String:
+	return ("%dk" % (n / 1000)) if n >= 1000 and n % 1000 == 0 else str(n)
 
 # ------------------------------------------------------------------ profile (v1.5)
 ## Info, Match History and Honors (see ProfileView).
 func _profile_screen(tab := "info") -> void:
 	_clear()
 	shade.color = Color(0.02, 0.03, 0.06, 0.6)
-	screen_root.add_child(ProfileView.make(tab, _main_screen, self))
+	screen_root.add_child(ProfileView.make(tab, _main_screen, self, func(): _settings_screen("profile")))
 
 # ------------------------------------------------------------------ training hub (v1.5)
 ## One place for learning: How to Play, Hero Guides, and the Effects Lab (admin) or Test Mode.
@@ -276,7 +413,7 @@ func _training_screen() -> void:
 			Global.effects_lab = false
 			_start()))
 	var back := _btn("Back", Vector2(200, 50), 20)
-	back.pressed.connect(_main_screen)
+	back.pressed.connect(_setup_screen)   # v1.5: Training is opened from the Play screen
 	var bc := CenterContainer.new()
 	bc.add_child(back)
 	v.add_child(bc)
@@ -364,7 +501,7 @@ func _guides_screen() -> void:
 	v.add_child(bc)
 
 # ------------------------------------------------------------------ settings (v1.0)
-func _settings_screen(back_to_setup := false) -> void:
+func _settings_screen(back_to := "main") -> void:
 	_clear()
 	shade.color = Color(0.02, 0.03, 0.06, 0.45)
 	var c := CenterContainer.new()
@@ -372,8 +509,10 @@ func _settings_screen(back_to_setup := false) -> void:
 	var sp := SettingsPanel.new()
 	c.add_child(sp)
 	sp.closed.connect(func():
-		if back_to_setup:
+		if back_to == "setup":
 			_setup_screen()
+		elif back_to == "profile":
+			_profile_screen("info")
 		else:
 			_main_screen())
 
@@ -424,11 +563,13 @@ func _howto_screen() -> void:
 # ------------------------------------------------------------------ setup
 func _setup_screen() -> void:
 	_clear()
+	# v1.5: laid out to always fit the window (1600x900 and up): the description scrolls in its own
+	# box next to the loadout and skin, so nothing runs off the bottom or the right any more.
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 14)
+	v.add_theme_constant_override("separation", 10)
 	shade.color = Color(0.02, 0.03, 0.06, 0.45)
 	screen_root.add_child(_panel(v))
-	v.add_child(_heading("1. Choose your role", 32))
+	v.add_child(_heading("1. Choose your role", 26))
 	var roles := HBoxContainer.new()
 	roles.alignment = BoxContainer.ALIGNMENT_CENTER
 	roles.add_theme_constant_override("separation", 14)
@@ -436,36 +577,48 @@ func _setup_screen() -> void:
 	role_buttons.clear()
 	for r in Global.ROLES:
 		var info: Dictionary = Global.ROLE_INFO[r]
-		var b := _btn("%s\n%s" % [info["name"], info["lane_name"]], Vector2(300, 74), 20)
+		var b := _btn("%s\n%s" % [info["name"], info["lane_name"]], Vector2(270, 60), 18)
 		b.toggle_mode = true
 		b.tooltip_text = info["desc"]
 		var rr: String = r
 		b.pressed.connect(func(): _pick_role(rr))
 		roles.add_child(b)
 		role_buttons[r] = b
-	v.add_child(_heading("2. Choose your Protector", 32))
+	v.add_child(_heading("2. Choose your Protector", 26))
 	protector_box = HBoxContainer.new()
 	protector_box.alignment = BoxContainer.ALIGNMENT_CENTER
 	protector_box.add_theme_constant_override("separation", 12)
-	protector_box.custom_minimum_size = Vector2(0, 90)
+	protector_box.custom_minimum_size = Vector2(0, 88)
 	v.add_child(protector_box)
 	ability_row = HBoxContainer.new()
 	ability_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	ability_row.add_theme_constant_override("separation", 26)
 	v.add_child(ability_row)
-	skin_row = HBoxContainer.new()
-	skin_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	skin_row.add_theme_constant_override("separation", 12)
-	v.add_child(skin_row)
+	# description (scrolls) | loadout + skin
+	var mid := HBoxContainer.new()
+	mid.add_theme_constant_override("separation", 14)
+	mid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	mid.custom_minimum_size = Vector2(0, 150)
+	v.add_child(mid)
 	detail_label = RichTextLabel.new()
 	detail_label.bbcode_enabled = true
-	detail_label.custom_minimum_size = Vector2(0, 230)
+	detail_label.scroll_active = true
+	detail_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	detail_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	detail_label.add_theme_font_size_override("normal_font_size", 17)
-	v.add_child(detail_label)
+	detail_label.add_theme_font_size_override("normal_font_size", 16)
+	detail_label.add_theme_font_size_override("bold_font_size", 16)
+	var dbox := _inset(detail_label)
+	dbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mid.add_child(dbox)
+	skin_row = VBoxContainer.new()
+	skin_row.add_theme_constant_override("separation", 12)
+	skin_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	var side := _inset(skin_row)
+	side.custom_minimum_size = Vector2(560, 0)
+	mid.add_child(side)
 	var opts := HBoxContainer.new()
 	opts.alignment = BoxContainer.ALIGNMENT_CENTER
-	opts.add_theme_constant_override("separation", 24)
+	opts.add_theme_constant_override("separation", 22)
 	v.add_child(opts)
 	var dl := Label.new()
 	dl.text = "Match:"
@@ -515,27 +668,7 @@ func _setup_screen() -> void:
 		Global.set_quality(i)
 		Global.save_settings())
 	opts.add_child(qual)
-	var sl := Label.new()
-	sl.text = "Sound:"
-	sl.add_theme_font_size_override("font_size", 18)
-	opts.add_child(sl)
-	var vol := HSlider.new()
-	vol.min_value = 0.0
-	vol.max_value = 1.0
-	vol.step = 0.05
-	vol.value = Global.sfx.volume if Global.sfx else 0.8
-	vol.custom_minimum_size = Vector2(140, 30)
-	vol.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	vol.value_changed.connect(func(x):
-		if Global.sfx:
-			Global.sfx.volume = x
-		if Global.music:
-			Global.music.refresh_volume()
-	)
-	vol.drag_ended.connect(func(_c):
-		Global.sound("hit", null, 0.0, 0.0)
-		Global.save_settings())
-	opts.add_child(vol)
+	# (v1.5: the Sound slider lives in Settings, so this row fits the screen)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 20)
@@ -543,12 +676,14 @@ func _setup_screen() -> void:
 	var back := _btn("Back", Vector2(180, 56), 20)
 	back.pressed.connect(_main_screen)
 	row.add_child(back)
-	var sett := _btn("Settings", Vector2(180, 56), 20)
-	sett.pressed.connect(func():
+	# v1.5 (user): Training lives on the Play screen (How to Play, Hero Guides, Test Mode)
+	var train := _btn("TRAINING", Vector2(200, 56), 20)
+	train.tooltip_text = "How to Play, Hero Guides for every Protector, and Test Mode."
+	train.pressed.connect(func():
 		Global.player_role = selected_role
 		Global.player_protector = selected_protector
-		_settings_screen(true))
-	row.add_child(sett)
+		_training_screen())
+	row.add_child(train)
 	var test := _btn("TEST MODE", Vector2(220, 56), 22)
 	test.tooltip_text = "Try your Protector's skills on dummies that cannot move. Change your level, turn off cooldowns, and see your damage."
 	test.pressed.connect(func():
@@ -939,8 +1074,11 @@ func _animate_preview(delta: float) -> void:
 ## Skin picker on the setup screen: Default / the hero's skin (if owned).
 ## v1.5: your loadout (2 spells + build) on the setup screen, with a button to change it.
 func _loadout_summary() -> void:
-	var l := _label("Loadout:", 18)
-	skin_row.add_child(l)
+	skin_row.add_child(_side_title("Loadout"))
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 8)
+	line.alignment = BoxContainer.ALIGNMENT_CENTER
+	skin_row.add_child(line)
 	var keys: Array = []
 	for sp in Loadout.spells_for(selected_protector, selected_role):
 		keys.append("spell:" + sp)
@@ -950,7 +1088,7 @@ func _loadout_summary() -> void:
 	for k in keys:
 		if k == "":
 			var sep := VSeparator.new()
-			skin_row.add_child(sep)
+			line.add_child(sep)
 			continue
 		var iv := IconView.new()
 		iv.key = k
@@ -958,12 +1096,11 @@ func _loadout_summary() -> void:
 		iv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		var parts: PackedStringArray = k.split(":")
 		iv.tooltip_text = str(Hero.SPELLS[parts[1]]["name"]) if parts[0] == "spell" else str(Items.LIST[parts[1]]["name"])
-		skin_row.add_child(iv)
-	var e := _btn("Edit Loadout", Vector2(180, 40), 17)
+		line.add_child(iv)
+	var e := _btn("Edit", Vector2(80, 40), 16)
 	e.tooltip_text = "Choose your battle spells and item build for this Protector."
 	e.pressed.connect(_loadout_screen)
-	skin_row.add_child(e)
-	skin_row.add_child(VSeparator.new())
+	line.add_child(e)
 
 func _loadout_screen() -> void:
 	Global.player_role = selected_role
@@ -982,20 +1119,23 @@ func _skin_row_refresh() -> void:
 	var sk: Dictionary = Skins.for_hero(selected_protector)
 	if sk.is_empty():
 		return
-	var l := Label.new()
-	l.text = "Skin:"
-	l.add_theme_font_size_override("font_size", 18)
-	skin_row.add_child(l)
+	skin_row.add_child(_side_title("Skin"))
+	var sline := HBoxContainer.new()
+	sline.add_theme_constant_override("separation", 10)
+	sline.alignment = BoxContainer.ALIGNMENT_CENTER
+	skin_row.add_child(sline)
 	var cur := Global.equipped_skin(selected_protector)
-	var d := _btn("Default", Vector2(150, 40), 17)
+	var d := _btn("Default", Vector2(120, 40), 16)
 	d.toggle_mode = true
 	d.button_pressed = cur == ""
 	d.pressed.connect(func():
 		Global.equip_skin(selected_protector, "")
 		_skin_row_refresh())
-	skin_row.add_child(d)
+	sline.add_child(d)
 	var owned: bool = Global.owns_skin(sk["id"])
-	var s := _btn(str(sk["name"]) if owned else "%s  (%d coins - Skin Shop)" % [sk["name"], sk["price"]], Vector2(260, 40), 17)
+	var s := _btn(str(sk["name"]) if owned else "%s  (%d coins)" % [sk["name"], sk["price"]], Vector2(220, 40), 16)
+	if not owned:
+		s.tooltip_text = "Opens the Skin Shop"
 	s.toggle_mode = true
 	s.button_pressed = cur == sk["id"]
 	s.pressed.connect(func():
@@ -1007,6 +1147,11 @@ func _skin_row_refresh() -> void:
 			Global.player_protector = selected_protector
 			shop_pid = selected_protector
 			_skins_screen())
-	skin_row.add_child(s)
-	var c := _label("Coins: %s" % Global.coins_text(), 17, Color(1, 0.85, 0.35))
-	skin_row.add_child(c)
+	sline.add_child(s)
+	var c := _label("Coins: %s" % Global.coins_text(), 16, Color(1, 0.85, 0.35))
+	sline.add_child(c)
+
+## v1.5: small gold label over a section of the side box.
+func _side_title(t: String) -> Label:
+	var l := _label(t.to_upper(), 14, Color(0.95, 0.8, 0.5, 0.85))
+	return l

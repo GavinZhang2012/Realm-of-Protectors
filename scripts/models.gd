@@ -420,15 +420,22 @@ static func _build_rig(pd: Dictionary, team: int, skin: Dictionary) -> Dictionar
 			part(body, box(Vector3(0.44, 0.1, 0.06)), acc, Vector3(0, 2.3, 0.28), Vector3.ZERO, 3.0)
 			part(body, box(Vector3(0.6, 1.1, 0.06)), c.darkened(0.45), Vector3(0, 1.25, -0.46), Vector3(-8, 0, 0))
 			pivots["Spin"] = Vector3(0, 1.95, -0.45)
+			# v1.5b: feathered hawk wings - a fan of 6 feathers per side (longer toward the outside),
+			# warm brown shading to his accent colour at the glowing tips, over a bony leading edge
+			var feather := c.lerp(Color(0.5, 0.38, 0.27), 0.65)
 			for sx in [-1.0, 1.0]:
-				for k in 3:
-					# swept up and back like a resting bat: a slate membrane panel with a glowing rib on top
-					var ln := 1.15 - k * 0.22
-					var ang := 48.0 + k * 22.0
-					var cx: float = sx * (0.18 + cos(deg_to_rad(ang)) * ln * 0.5)
-					var cy: float = 2.05 + sin(deg_to_rad(ang)) * ln * 0.5 - k * 0.12
-					part(spin, box(Vector3(ln, 0.24, 0.035)), c.lightened(0.12 - k * 0.06), Vector3(cx, cy - 0.1, -0.55 - k * 0.04), Vector3(-18, 0, sx * ang))
-					part(spin, box(Vector3(ln + 0.05, 0.045, 0.05)), acc, Vector3(cx, cy + 0.02, -0.53 - k * 0.04), Vector3(-18, 0, sx * ang), 1.8 if extra == "" else 3.2)
+				# leading edge (the wing's "arm")
+				var la := deg_to_rad(62.0)
+				part(spin, box(Vector3(1.05, 0.11, 0.08)), feather.darkened(0.25), Vector3(sx * (0.16 + cos(la) * 0.52), 2.02 + sin(la) * 0.52, -0.5), Vector3(-18, 0, sx * 62.0))
+				for k in 6:
+					var ang := 78.0 - k * 15.0
+					var ln := 0.72 + k * 0.11
+					var d := Vector2(cos(deg_to_rad(ang)), sin(deg_to_rad(ang)))
+					var base := Vector3(sx * 0.16, 1.98 - k * 0.03, -0.54 - k * 0.012)
+					var mid := base + Vector3(sx * d.x * ln * 0.5, d.y * ln * 0.5, 0)
+					var tip := base + Vector3(sx * d.x * (ln - 0.1), d.y * (ln - 0.1), -0.01)
+					part(spin, box(Vector3(ln, 0.26 - k * 0.01, 0.03)), feather.lightened(0.04 * k), mid, Vector3(-18, 0, sx * ang))
+					part(spin, box(Vector3(0.2, 0.22, 0.04)), acc, tip, Vector3(-18, 0, sx * ang), 1.2 if extra == "" else 3.0)
 			tips["Muzzle"] = ["ArmR", Vector3(0.68, 1.1, 0.9), Vector3(0.68, 1.06, 0.4)]
 		"shiftbow":
 			part(arm_l, torus(0.78, 0.86), acc.darkened(0.1), Vector3(-0.72, 1.5, 0.35), Vector3(0, 90, 90), 0.5 if extra == "" else 2.5)

@@ -32,11 +32,14 @@ const TOWERS_B := [
 
 ## Jungle walls of the blue half: [center_x, center_z, width_x, depth_z]. Mirrored for red.
 const WALLS_B := [
-	[-53, -8, 4, 12], [-40, 20, 10, 4], [-23, -3, 5, 6], [-39, -27, 8, 3.5], [-51, 14, 3.5, 6.5],
-	[8, 53, 12, 4], [-20, 40, 4, 10], [3, 23, 6.5, 5], [27, 39, 3.5, 8], [-14, 51, 6.5, 3.5],
+	[-53, -8, 4, 12], [-39, 20, 8, 4], [-23, -3, 5, 6], [-39, -27, 8, 3.5], [-51, 14, 3.5, 6.5],
+	[8, 53, 12, 4], [-20, 39, 4, 8], [3, 23, 6.5, 5], [27, 39, 3.5, 8], [-14, 51, 6.5, 3.5],
 	# v1.5: more rocks to fight around (and for Iskra to climb)
-	[-30, 5, 4, 4], [-55, -38, 3, 6], [-45, -12, 5, 3],
-	[-5, 30, 4, 4], [40, 55, 6, 3], [12, 45, 3, 5],
+	[-28, 10, 4, 4], [-55, -38, 3, 6], [-42, -12, 5, 3],
+	[-9, 32, 4, 4], [40, 55, 6, 3], [18, 42, 3, 5],
+	# v1.5: the empty strips between the side lanes and the map edge (mirrored to all four sides)
+	[-73, -38, 3, 6], [-73, 5, 3, 7], [-73, 30, 3, 5],
+	[-30, 73, 6, 3], [5, 73, 7, 3], [38, 73, 6, 3],
 	# base walls (gaps for the three lanes)
 	[-53, 40, 9, 3], [-40, 53, 3, 9],
 ]
@@ -102,10 +105,16 @@ const BRUSH_B := [
 	[2.0, 37.0, 5.0, 4.0],       # by the Ember Brute camp
 	# v1.5: more brush
 	[-45.0, -22.0, 4.0, 5.0],    # top jungle, past the Shadow Wolves
-	[20.0, 45.0, 5.0, 4.0],      # bottom jungle, past the Ember Raptors
+	[24.0, 47.0, 5.0, 4.0],      # bottom jungle, past the Ember Raptors
 	[-28.0, 48.0, 4.0, 4.0],     # bottom jungle, near the base wall
 	[-58.0, 8.0, 4.0, 7.0],      # beside the top lane
 	[-10.0, 58.5, 8.0, 4.0],     # beside the bottom lane
+	# v1.5: brush all the way along the strips between the side lanes and the map edge
+	# (it only breaks for the rocks there)
+	[-72.5, -47.0, 4.0, 10.0], [-72.5, -25.5, 4.0, 17.0], [-72.5, -8.0, 4.0, 18.0],
+	[-72.5, 18.0, 4.0, 17.0], [-72.5, 39.0, 4.0, 12.0],
+	[-37.0, 72.5, 6.0, 4.0], [-19.5, 72.5, 13.0, 4.0], [-6.5, 72.5, 13.0, 4.0],
+	[15.5, 72.5, 12.0, 4.0], [28.0, 72.5, 13.0, 4.0], [47.0, 72.5, 10.0, 4.0],
 ]
 
 static func all_brush() -> Array:

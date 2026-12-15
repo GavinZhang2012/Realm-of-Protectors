@@ -26,7 +26,7 @@ func _ready() -> void:
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(t)
 	var grid := GridContainer.new()
-	grid.columns = 2
+	grid.columns = 4   # v1.5: two options per row, so the panel fits the screen
 	grid.add_theme_constant_override("h_separation", 16)
 	grid.add_theme_constant_override("v_separation", 6)
 	v.add_child(grid)
@@ -40,6 +40,10 @@ func _ready() -> void:
 		_refresh())
 	_option(grid, "Casting", Global.CAST_MODE_NAMES, Global.cast_mode, func(i):
 		Global.cast_mode = i
+		Global.save_settings())
+	# v1.5 publishing: window mode (F11 switches it too)
+	_option(grid, "Display", Global.DISPLAY_NAMES, Global.display_mode, func(i):
+		Global.set_display(i)
 		Global.save_settings())
 	# v1.5: music volume (the menu theme in the music folder)
 	var ml := Label.new()

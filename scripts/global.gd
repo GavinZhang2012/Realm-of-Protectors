@@ -25,6 +25,9 @@ var auto_level := false
 var shadows := true
 var quality := 2           # graphics: 0 Low, 1 Medium, 2 High  (--quality=N)
 const QUALITY_NAMES := ["Low (fastest)", "Medium", "High (best looking)"]
+# v1.5 publishing: how the window shows (F11 switches). Fullscreen by default in the released game.
+const DISPLAY_NAMES := ["Windowed", "Fullscreen"]
+var display_mode := 0 if OS.is_debug_build() else 1
 var auto_buy := false      # buy the next recommended item automatically
 var show_range := true     # v1.5: a ring under your Protector showing basic attack range
 var ui_font: Font          # clean UI font (Segoe UI on Windows)
@@ -140,6 +143,7 @@ func save_settings() -> void:
 		c.set_value("binds", a, binds[a])
 	c.set_value("game", "quality", quality)
 	c.set_value("game", "show_range", show_range)
+	c.set_value("game", "display", display_mode)
 	c.set_value("game", "volume", sfx.volume if sfx else 0.8)
 	c.set_value("game", "music", music.level if music else 0.6)
 	c.save(SETTINGS_PATH)
@@ -150,6 +154,7 @@ func load_settings() -> void:
 		return   # tests always use the default controls
 	var c := ConfigFile.new()
 	if c.load(SETTINGS_PATH) != OK:
+		set_display(display_mode)   # first start: the default window mode
 		return
 	move_mode = int(c.get_value("controls", "move_mode", 0))
 	key_preset = int(c.get_value("controls", "key_preset", 0))
@@ -164,6 +169,8 @@ func load_settings() -> void:
 	if not q_arg:
 		set_quality(int(c.get_value("game", "quality", quality)))
 	show_range = bool(c.get_value("game", "show_range", true))
+	if not (autotest or uitest or passivetest or shot_path != ""):
+		set_display(int(c.get_value("game", "display", display_mode)))
 	if sfx:
 		sfx.volume = float(c.get_value("game", "volume", sfx.volume))
 	if music:
@@ -266,8 +273,8 @@ func _ready() -> void:
 	if "--uitest" in args:
 		uitest = true
 		start_now = true
-	if "--admin" in args:
-		admin = true
+	if "--admin" in args and OS.is_debug_build():
+		admin = true   # v1.5: never in the published (release) game, so nobody gets free coins and skins
 	if "--practice" in args:
 		practice = true
 		start_now = true
@@ -353,6 +360,22 @@ func _setup_fonts() -> void:
 	t.font_weight = 700
 	t.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
 	title_font = t
+
+## v1.5: Windowed or Fullscreen.
+func set_display(m: int) -> void:
+	display_mode = clampi(m, 0, 1)
+	if DisplayServer.get_name() == "headless":
+		return
+	if display_mode == 1:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	else:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+
+## F11 switches Windowed / Fullscreen anywhere in the game.
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F11:
+		set_display(1 - display_mode)
+		save_settings()
 
 func set_quality(q: int) -> void:
 	quality = clampi(q, 0, 2)

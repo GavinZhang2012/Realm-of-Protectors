@@ -244,6 +244,7 @@ func _process(delta: float) -> void:
 	_extras_checks()
 	await _iskra_checks()
 	await _hero_sound_checks()
+	_wall_gap_checks()
 	print("[passivetest] done, %d failure(s)" % fails.size())
 	get_tree().quit()
 
@@ -971,7 +972,7 @@ func _iskra_checks() -> void:
 	var climbed: bool = h.cmd_cast(1, wall_p)
 	await _wait(0.8)
 	var perched: bool = climbed and h.kit.has("perch") and h.form == 1 and h.ranged and h.get_range() > ground_r + 6.0 and float(h.kit.get("lift", 0.0)) > 1.5
-	var wall_skills: bool = h.ability(0)["name"] == "Sky Dive" and h.ability(1)["name"] == "Wall Flight" and h.ability(2)["name"] == "Wall Drop"
+	var wall_skills: bool = h.ability(0)["name"] == "Sky Dive" and h.ability(1)["name"] == "Wall Flight" and h.ability(2)["name"] == "Wall Drop" and h.ability_cd[1] <= 0.31 and h.ability_cooldown(1, 1) <= 0.31
 	# flying between walls: a stun knocks him down
 	h.kit["perch_on_land"] = true
 	h.kit["flying"] = true
@@ -989,18 +990,35 @@ func _iskra_checks() -> void:
 	var again: bool = h.kit.has("perch")
 	# a human player can't walk off the wall, and a stun doesn't knock him off it either
 	h.is_player = true
+	var was_dummy: bool = h.dummy
+	h.dummy = false
 	var p0: Vector3 = h.flat_pos()
 	h.cmd_move(h.flat_pos() + (stand - wall_p).normalized() * 6.0)
 	await _wait(0.4)
 	h.apply_stun(0.2)
 	await _wait(0.4)
-	var stays: bool = h.kit.has("perch") and h.flat_pos().distance_to(p0) < 0.3
+	var stays: bool = h.kit.has("perch") and Kits.wall_dir_at(h, h.flat_pos()) != Vector3.ZERO
+	# ...but he can walk along the wall
+	var wd0: Vector3 = h.kit["perch"]["wall"] if h.kit.has("perch") else Vector3.ZERO
+	var side_p: Vector3 = h.flat_pos()
+	var best_moved := 0.0
+	for sgn in [1.0, -1.0]:
+		if not h.kit.has("perch"):
+			break
+		var start: Vector3 = h.flat_pos()
+		h.cmd_move(start + Vector3(-wd0.z, 0, wd0.x) * 3.0 * sgn)
+		await _wait(0.6)
+		best_moved = maxf(best_moved, h.flat_pos().distance_to(start))
+	h.dummy = was_dummy
+	h.clear_path()
+	var slides: bool = h.kit.has("perch") and best_moved > 0.5
+	print("[passivetest] info: Iskra slid %.1f m along the wall" % best_moved)
 	h.is_player = false
 	# Wall Drop (skill 3) onto an empty spot: back on the ground, Swoop ready
 	h.ability_cd[2] = 0.0
 	var cast_ok: bool = h.cmd_cast(2, h.flat_pos() + (stand - wall_p).normalized() * 6.0)
 	await _wait(0.8)
-	var dropped: bool = cast_ok and stays and not h.kit.has("perch") and h.form == 0 and float(h.kit.get("swoop_t", -1.0)) > game.time
+	var dropped: bool = cast_ok and stays and slides and not h.kit.has("perch") and h.form == 0 and float(h.kit.get("swoop_t", -1.0)) > game.time
 	var data_ok: bool = Protectors.LIST["iskra"]["role"] == "stalker" and "arcanist" in Protectors.roles_of("iskra") and int(Protectors.LIST["iskra"]["difficulty"]) == 5 and Items.build_for("iskra", "arcanist")[0] == "swiftstrike_greaves" and Guides.LIST.has("iskra") and Icons.has_icon("ab:Wall Flight")
 	_check(wall_p != Vector3.ZERO and ground_ok and perched and wall_skills and fell and again and dropped and data_ok,
 		"Iskra: ground %.1f m -> Wall Climb perches (range %.1f m, wall skills), a stun knocks him out of Wall Flight, he stays up when walking or stunned, Wall Drop takes him down + Swoop; Jungle + Mid, 5 stars (g%s p%s w%s f%s a%s d%s data%s)" % [ground_r, h.get_range() if h.kit.has("perch") else 0.0, ground_ok, perched, wall_skills, fell, again, dropped, data_ok])
@@ -1028,3 +1046,26 @@ func _hero_sound_checks() -> void:
 	# Lyra v1.5 early buff
 	var ly: Dictionary = Protectors.LIST["lyra"]
 	_check(float(ly["mods"]["ad"]) >= 11.0 and int(ly["abilities"][0]["dmg"][0]) >= 55, "Lyra early-game buff in place")
+
+## v1.5: every gap between two nearby walls is wide enough to walk through (the path grid agrees).
+func _wall_gap_checks() -> void:
+	var walls: Array = MapData.all_walls()
+	var blocked: Array = []
+	var pairs := 0
+	for i in walls.size():
+		for j in range(i + 1, walls.size()):
+			var a: Array = walls[i]
+			var b: Array = walls[j]
+			var gx: float = maxf(0.0, absf(a[0] - b[0]) - (a[2] + b[2]) * 0.5)
+			var gz: float = maxf(0.0, absf(a[1] - b[1]) - (a[3] + b[3]) * 0.5)
+			var g := sqrt(gx * gx + gz * gz)
+			if g <= 0.0 or g > 9.0:
+				continue
+			pairs += 1
+			# the closest points of the two rectangles, and the middle of the gap between them
+			var pa := Vector3(clampf(b[0], a[0] - a[2] * 0.5, a[0] + a[2] * 0.5), 0, clampf(b[1], a[1] - a[3] * 0.5, a[1] + a[3] * 0.5))
+			var pb := Vector3(clampf(pa.x, b[0] - b[2] * 0.5, b[0] + b[2] * 0.5), 0, clampf(pa.z, b[1] - b[3] * 0.5, b[1] + b[3] * 0.5))
+			var mid := (pa + pb) * 0.5
+			if game.nav.is_solid(mid):
+				blocked.append("%s|%s (%.1f m)" % [str(a), str(b), g])
+	_check(blocked.is_empty(), "walls: all %d close wall pairs leave a walkable gap %s" % [pairs, "" if blocked.is_empty() else str(blocked)])

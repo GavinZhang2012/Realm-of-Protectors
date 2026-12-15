@@ -35,6 +35,7 @@ var meter_t: float = 0.0
 var guide = null               # v1.1: Hero Guide node while a guide is playing
 var guide_saved_fb: bool = false
 var skin_btn: Button
+var body: VBoxContainer   # v1.5: everything under the title (folds away)
 
 func _ready() -> void:
 	_setup.call_deferred()
@@ -184,7 +185,7 @@ func _update_meter() -> void:
 	for e in dmg_log:
 		recent += float(e[1])
 	var p: Hero = game.player
-	meter.text = "DPS (last 5 s):  %d\nThis combo:  %d\nLast hit:  %d\nTotal:  %d\n\nAD %d   AP %d   Atk spd %.2f\nArmor %d   MR %d   CDR %d%%" % [
+	meter.text = "DPS (5 s)  %d     Combo  %d\nLast hit  %d     Total  %d\nAD %d   AP %d   Atk spd %.2f\nArmor %d   MR %d   CDR %d%%" % [
 		int(recent / 5.0), int(burst), int(last_amount), int(total),
 		int(p.get_ad()), int(p.get_ap()), p.get_as(), int(p.get_armor()), int(p.get_mr()), int(p.get_cdr() * 100.0)]
 
@@ -193,45 +194,76 @@ func _build_panel() -> void:
 	layer = CanvasLayer.new()
 	layer.layer = 5
 	add_child(layer)
+	# v1.5: a compact two-column panel that sits under the enemy list and always ends above the
+	# Quick Buy box (it used to run down over it). The arrow folds it away.
 	panel = PanelContainer.new()
 	panel.theme = UITheme.get_theme()
-	panel.add_theme_stylebox_override("panel", UITheme.panel_style(14))
-	panel.position = Vector2(game.hud.overlay.size.x - 262.0, 228.0)
-	panel.custom_minimum_size = Vector2(250, 0)
+	var sb: StyleBoxFlat = UITheme.panel_style(10)
+	sb.bg_color.a = 0.88
+	panel.add_theme_stylebox_override("panel", sb)
+	panel.custom_minimum_size = Vector2(310, 0)
 	layer.add_child(panel)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 3)
+	v.add_theme_constant_override("separation", 5)
 	panel.add_child(v)
+	var head := HBoxContainer.new()
+	v.add_child(head)
 	var title := Label.new()
 	title.text = "EFFECTS LAB" if Global.effects_lab else "TEST MODE"
-	title.add_theme_font_size_override("font_size", 20)
+	title.add_theme_font_size_override("font_size", 19)
 	title.add_theme_color_override("font_color", Color(1, 0.85, 0.45))
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(title)
-	v.add_child(_btn("Watch the Hero Guide", start_guide))
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+	body = VBoxContainer.new()
+	body.add_theme_constant_override("separation", 5)
+	v.add_child(body)
+	var fold := _small_btn("Hide", func(): pass)
+	fold.custom_minimum_size = Vector2(64, 26)
+	fold.pressed.connect(func():
+		body.visible = not body.visible
+		fold.text = "Hide" if body.visible else "Show"
+		_place_panel())
+	head.add_child(fold)
+	# level row
+	var lr := HBoxContainer.new()
+	lr.add_theme_constant_override("separation", 4)
+	body.add_child(lr)
+	lr.add_child(_small_btn("-", func(): set_level(game.player.level - 1)))
+	level_label = Label.new()
+	level_label.text = "Level %d" % game.player.level
+	level_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	level_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lr.add_child(level_label)
+	lr.add_child(_small_btn("+", func(): set_level(game.player.level + 1)))
+	lr.add_child(_small_btn("Max", func(): set_level(Hero.MAX_LEVEL)))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 5)
+	grid.add_theme_constant_override("v_separation", 5)
+	body.add_child(grid)
+	grid.add_child(_btn("Hero Guide", start_guide))
 	# v1.2: switch skins on the spot (owned skins only; the admin copy owns them all)
 	skin_btn = _btn(_skin_text(), func():
 		_cycle_skin()
 		skin_btn.text = _skin_text())
-	v.add_child(skin_btn)
-	# level row
-	var lr := HBoxContainer.new()
-	lr.add_theme_constant_override("separation", 4)
-	v.add_child(lr)
-	lr.add_child(_small_btn("-", func(): set_level(game.player.level - 1)))
-	level_label = Label.new()
-	level_label.text = "Level %d" % game.player.level
-	level_label.custom_minimum_size = Vector2(90, 0)
-	level_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lr.add_child(level_label)
-	lr.add_child(_small_btn("+", func(): set_level(game.player.level + 1)))
-	lr.add_child(_small_btn("15", func(): set_level(Hero.MAX_LEVEL)))
-	phase_btn = _btn("Phase: live (game clock)", _cycle_phase)
-	v.add_child(phase_btn)
-	v.add_child(_check("No cooldowns, infinite mana", no_cd, func(on): no_cd = on))
-	v.add_child(_check("Dummies hit back", fight_back, func(on): fight_back = on))
-	v.add_child(_check("Dummies heal after 4 s", auto_heal, func(on): auto_heal = on))
-	v.add_child(_btn("Refill health & mana", func():
+	skin_btn.clip_text = true
+	grid.add_child(skin_btn)
+	phase_btn = _btn("Phase: Live", _cycle_phase)
+	phase_btn.tooltip_text = "Which part of the game your role's power curve uses: the live clock, or early / mid / late game."
+	grid.add_child(phase_btn)
+	var checks := GridContainer.new()
+	checks.columns = 2
+	checks.add_theme_constant_override("h_separation", 5)
+	checks.add_theme_constant_override("v_separation", 5)
+	body.add_child(checks)
+	var c1 := _check("No cooldowns", no_cd, func(on): no_cd = on)
+	c1.tooltip_text = "No cooldowns and infinite mana"
+	checks.add_child(c1)
+	checks.add_child(_check("Dummies hit back", fight_back, func(on): fight_back = on))
+	var c3 := _check("Dummies heal", auto_heal, func(on): auto_heal = on)
+	c3.tooltip_text = "Dummies heal back to full 4 s after you stop hitting them"
+	checks.add_child(c3)
+	grid.add_child(_btn("Refill HP & mana", func():
 		var p: Hero = game.player
 		if p.dead:
 			p.respawn()
@@ -239,17 +271,19 @@ func _build_panel() -> void:
 			game.camera_rig.snap_to(p.flat_pos())
 		p.hp = p.max_hp
 		p.mana = p.max_mana))
-	v.add_child(_btn("Reset my cooldowns", func():
+	grid.add_child(_btn("Reset cooldowns", func():
 		for i in 4:
 			game.player.ability_cd[i] = 0.0
 		for i in 2:
 			game.player.spell_cd[i] = 0.0))
-	v.add_child(_btn("+10000 gold (P = shop)", func(): game.player.gold += 10000.0))
-	v.add_child(_btn("Swap dummy Protectors", func():
+	var gold_b := _btn("+10000 gold", func(): game.player.gold += 10000.0)
+	gold_b.tooltip_text = "Then press P to open the shop."
+	grid.add_child(gold_b)
+	grid.add_child(_btn("Swap dummies", func():
 		dummy_set += 1
 		_remove_dummies()
 		_spawn_dummies()))
-	v.add_child(_btn("Reset dummies & meter", func():
+	grid.add_child(_btn("Reset dummies", func():
 		_remove_dummies()
 		_spawn_dummies()
 		for m in minions:
@@ -262,13 +296,31 @@ func _build_panel() -> void:
 	meter = Label.new()
 	meter.add_theme_font_size_override("font_size", 14)
 	meter.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
-	v.add_child(meter)
+	var mp := PanelContainer.new()
+	var msb := StyleBoxFlat.new()
+	msb.bg_color = Color(0, 0, 0, 0.35)
+	msb.set_corner_radius_all(6)
+	msb.set_content_margin_all(6)
+	mp.add_theme_stylebox_override("panel", msb)
+	mp.add_child(meter)
+	body.add_child(mp)
 	_update_meter()
+	_place_panel()
+
+## Top-right, under the enemy list; moved up if needed so it never reaches the Quick Buy box.
+func _place_panel() -> void:
+	if panel == null:
+		return
+	panel.reset_size()
+	var vs: Vector2 = game.hud.overlay.size
+	var h: float = panel.get_combined_minimum_size().y
+	var y := minf(206.0, vs.y - 190.0 - h)
+	panel.position = Vector2(vs.x - panel.get_combined_minimum_size().x - 10.0, maxf(8.0, y))
 
 ## Cycles the role-curve phase: live -> early (2:00) -> mid (5:00) -> late (9:00).
 func _cycle_phase() -> void:
 	var opts := [-1.0, 2.0, 5.0, 9.0]
-	var names := ["Phase: live (game clock)", "Phase: Early game (2:00)", "Phase: Mid game (5:00)", "Phase: Late game (9:00)"]
+	var names := ["Phase: Live", "Phase: Early", "Phase: Mid", "Phase: Late"]
 	var i: int = (opts.find(phase_min) + 1) % opts.size()
 	phase_min = opts[i]
 	phase_btn.text = names[i]
@@ -278,8 +330,8 @@ func _cycle_phase() -> void:
 func _btn(text: String, fn: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(240, 28)
-	b.add_theme_font_size_override("font_size", 15)
+	b.custom_minimum_size = Vector2(150, 30)
+	b.add_theme_font_size_override("font_size", 14)
 	b.focus_mode = Control.FOCUS_NONE
 	b.pressed.connect(func():
 		Global.sound("click", null, -6.0, 0.0)
@@ -288,13 +340,14 @@ func _btn(text: String, fn: Callable) -> Button:
 
 func _small_btn(text: String, fn: Callable) -> Button:
 	var b := _btn(text, fn)
-	b.custom_minimum_size = Vector2(42, 28)
+	b.custom_minimum_size = Vector2(44, 28)
 	return b
 
 func _check(text: String, on: bool, fn: Callable) -> CheckBox:
 	var c := CheckBox.new()
 	c.text = text
 	c.button_pressed = on
+	c.custom_minimum_size = Vector2(150, 0)
 	c.focus_mode = Control.FOCUS_NONE
 	c.add_theme_font_size_override("font_size", 14)
 	c.toggled.connect(fn)

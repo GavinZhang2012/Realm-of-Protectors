@@ -840,9 +840,6 @@ func cmd_move(p: Vector3) -> void:
 ## v1.0: the player's clicks go where they asked. If the only dry path is a long detour over a
 ## bridge (more than 1.6x the straight line), walk straight through the river instead.
 func set_destination(dest: Vector3) -> void:
-	if _wall_locked():
-		clear_path()
-		return
 	super.set_destination(dest)
 	if not is_player or controller != null or path.size() < 2:   # humans only, not the autotest autopilot
 		return
@@ -1426,18 +1423,45 @@ func anim_cast(t: String) -> void:
 static func _ease3(a: Vector3, b: Vector3, t: float) -> Vector3:
 	return a.lerp(b, smoothstep(0.0, 1.0, clampf(t, 0.0, 1.0)))
 
+## v1.5 Iskra: on the wall a step that would leave the wall is turned into a slide along it,
+## or refused BEFORE he moves (no move-then-snap-back, which made him shake).
+func move_dir(dir: Vector3, step: float) -> void:
+	if pid == "iskra" and kit.has("perch") and not kit.has("flying") and not dashing and controller == null and is_player:
+		if Kits.wall_dir_at(self, flat_pos() + dir * step) == Vector3.ZERO:
+			var wd: Vector3 = kit["perch"]["wall"]
+			var tan := Vector3(-wd.z, 0, wd.x)
+			var t := dir.dot(tan)
+			if absf(t) < 0.3 or Kits.wall_dir_at(self, flat_pos() + tan * signf(t) * step) == Vector3.ZERO:
+				clear_path()
+				if game.hud != null and game.time - float(kit["perch"].get("hint_t", -10.0)) > 2.0:
+					kit["perch"]["hint_t"] = game.time
+					game.hud.announce("End of the wall - press 3 (Wall Drop) or 4 to get down", Color(1.0, 0.8, 0.45), 1.2)
+				return
+			dir = tan * signf(t)
+		super.move_dir(dir, step)
+		face(dir)
+		return
+	super.move_dir(dir, step)
+
+var _lift_applied := 0.0
 func _animate(delta: float) -> void:
+	# v1.5: take last frame's wall lift off first, so it can't pile up frame after frame
+	if model != null and _lift_applied != 0.0:
+		model.position.y -= _lift_applied
+		_lift_applied = 0.0
 	super._animate(delta)
 	if is_player:
 		_update_attack_ring(delta)
 	if kit.has("lift") and float(kit["lift"]) > 0.0 and model != null:
 		model.position.y += float(kit["lift"])   # v1.5 Iskra: perched up on the wall
+		_lift_applied = float(kit["lift"])
 		if kit.has("perch"):
-			# sit ON the wall face, not beside it
+			# sit ON the rock itself: past the walk border (0.8 m) and onto the boulders, eased so it never jitters
 			var wd: Vector3 = kit["perch"]["wall"]
-			var k: float = float(kit["lift"]) / 2.6
-			model.position.x = wd.x * 0.4 * k
-			model.position.z = wd.z * 0.4 * k
+			var k: float = float(kit["lift"]) / 3.4
+			var into: float = (float(kit["perch"].get("dist", 1.0)) + 1.8) * k
+			model.position.x = lerpf(model.position.x, wd.x * into, 0.12)
+			model.position.z = lerpf(model.position.z, wd.z * into, 0.12)
 		model.rotation.x = lerpf(model.rotation.x, 0.18, 0.2)
 	if pid == "iskra" and model != null and not kit.has("perch") and absf(model.position.x) + absf(model.position.z) > 0.01 and anim_t <= 0.0:
 		# back off the wall face once he is down
@@ -1762,19 +1786,3 @@ func _update_attack_ring(delta: float) -> void:
 	c.a = _ring_a
 	_ring_mat.albedo_color = c
 
-# ------------------------------------------------------------------ v1.5: Iskra stays on the wall
-## A human player on a wall can't walk off it: only Wall Drop (3) or the ultimate (4) take him down.
-var _wall_msg_t: float = -10.0
-
-func _wall_locked() -> bool:
-	if pid != "iskra" or not kit.has("perch") or kit.has("flying") or controller != null or not is_player:
-		return false
-	if is_player and game.hud != null and game.time - _wall_msg_t > 2.0:
-		_wall_msg_t = game.time
-		game.hud.announce("On the wall - press 3 (Wall Drop) or 4 to get down", Color(1.0, 0.8, 0.45), 1.2)
-	return true
-
-func move_dir(dir: Vector3, step: float) -> void:
-	if pid == "iskra" and kit.has("perch") and not kit.has("flying") and controller == null and is_player:
-		return
-	super.move_dir(dir, step)

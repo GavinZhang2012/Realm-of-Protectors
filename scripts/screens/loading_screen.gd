@@ -50,25 +50,16 @@ func _build(lineup: Array, subtitle: String) -> void:
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.color = Color(0.025, 0.03, 0.055)
 	root.add_child(bg)
-	# a soft team-coloured glow behind each row
-	for t in [0, 1]:
-		var glow := ColorRect.new()
-		glow.anchor_left = 0.0
-		glow.anchor_right = 1.0
-		glow.anchor_top = 0.2 if t == 0 else 0.55
-		glow.anchor_bottom = 0.47 if t == 0 else 0.82
-		var tc: Color = Global.team_color(t)
-		glow.color = Color(tc.r, tc.g, tc.b, 0.08)
-		root.add_child(glow)
 	var v := VBoxContainer.new()
 	v.set_anchors_preset(Control.PRESET_FULL_RECT)
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_theme_constant_override("separation", 14)
+	v.add_theme_constant_override("separation", 12)
 	root.add_child(v)
 	var title := UITheme.title("REALM OF PROTECTORS", 44, UITheme.GOLD_BRIGHT)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(title)
 	v.add_child(_lbl(subtitle, 18, Color(0.8, 0.85, 0.95)))
+	v.add_child(_rule())
 	var teams := [[], []]
 	for e in lineup:
 		teams[int(e["team"])].append(e)
@@ -76,19 +67,49 @@ func _build(lineup: Array, subtitle: String) -> void:
 		if teams[t].is_empty():
 			continue
 		if t == 1:
-			var vs := UITheme.title("VS", 40, Color(1, 0.9, 0.7))
+			var vs := UITheme.title("VS", 36, Color(1, 0.9, 0.7))
 			vs.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			v.add_child(vs)
-		v.add_child(_lbl(Global.team_name(t).to_upper() + " TEAM", 16, Global.team_color(t).lightened(0.3)))
+		# v1.5: each team's coloured band wraps its own row, so it always lines up with the cards
+		# (it used to sit at fixed heights and could cut a card in half)
+		var band := PanelContainer.new()
+		var tc: Color = Global.team_color(t)
+		var bs := StyleBoxFlat.new()
+		bs.bg_color = Color(tc.r, tc.g, tc.b, 0.09)
+		bs.border_color = Color(tc.r, tc.g, tc.b, 0.35)
+		bs.border_width_top = 1
+		bs.border_width_bottom = 1
+		bs.content_margin_top = 10
+		bs.content_margin_bottom = 14
+		band.add_theme_stylebox_override("panel", bs)
+		v.add_child(band)
+		var tv := VBoxContainer.new()
+		tv.add_theme_constant_override("separation", 8)
+		band.add_child(tv)
+		tv.add_child(_lbl(Global.team_name(t).to_upper() + " TEAM", 16, tc.lightened(0.3)))
 		var row := HBoxContainer.new()
 		row.alignment = BoxContainer.ALIGNMENT_CENTER
 		row.add_theme_constant_override("separation", 18)
-		v.add_child(row)
+		tv.add_child(row)
 		for e in teams[t]:
 			row.add_child(_card(e))
+	if teams[1].is_empty():
+		# Test Mode / Hero Guide: no enemy team, just the practice dummies
+		v.add_child(_lbl("vs  practice dummies that cannot move", 16, Color(0.75, 0.78, 0.88)))
+	v.add_child(_rule())
 	var tip := _lbl("Tip: " + TIPS[randi() % TIPS.size()], 17, Color(1, 0.92, 0.75))
-	tip.custom_minimum_size = Vector2(0, 40)
+	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tip.custom_minimum_size = Vector2(0, 30)
 	v.add_child(tip)
+
+## A thin gold line between sections.
+func _rule() -> Control:
+	var c := CenterContainer.new()
+	var r := ColorRect.new()
+	r.color = Color(UITheme.GOLD_BRIGHT.r, UITheme.GOLD_BRIGHT.g, UITheme.GOLD_BRIGHT.b, 0.35)
+	r.custom_minimum_size = Vector2(520, 1)
+	c.add_child(r)
+	return c
 
 func _card(e: Dictionary) -> Control:
 	var pd: Dictionary = Protectors.LIST[e["pid"]]

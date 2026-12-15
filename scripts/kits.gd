@@ -761,17 +761,19 @@ static func try_perch(h, dir: Vector3) -> void:
 		dir = h.facing
 	dir = dir.normalized()
 	var wall := Vector3.ZERO
+	var wdist := 1.0
 	for ang in [0.0, 0.6, -0.6, 1.2, -1.2, 1.57, -1.57, 2.2, -2.2, PI]:
 		var pd: Vector3 = dir.rotated(Vector3.UP, ang)
-		for dist in [1.0, 1.6, 2.3]:
+		for dist in [0.5, 1.0, 1.6, 2.3]:
 			if g.nav.is_solid(p + pd * dist):
 				wall = pd
+				wdist = dist
 				break
 		if wall != Vector3.ZERO:
 			break
 	if wall == Vector3.ZERO:
 		return
-	h.kit["perch"] = {"wall": wall, "pos": p, "idle": 0.0}
+	h.kit["perch"] = {"wall": wall, "pos": p, "idle": 0.0, "dist": wdist}
 	h.add_buff("Perched", {"as": 0.15}, 1.0e6)
 	h.form = 1
 	_apply_stance(h)
@@ -784,6 +786,8 @@ static func try_perch(h, dir: Vector3) -> void:
 	Global.sound("blink", p, -4.0)
 	if h.is_player and g.hud != null:
 		g.hud.announce("On the Wall", col.lightened(0.3), 0.7)
+	# Wall Flight is ready almost at once
+	h.ability_cd[1] = minf(h.ability_cd[1], 0.3)
 
 ## Back to the ground form; the next attack within 3 s Swoops.
 static func _end_perch(h) -> void:
@@ -842,10 +846,45 @@ static func _perch_tick(h, delta: float) -> void:
 		var bot: bool = h.controller != null or not h.is_player
 		if bot:
 			pc["idle"] = 0.0 if g.nearest_enemy(h.flat_pos(), h.team, h.get_range() + 1.0, false) != null else float(pc.get("idle", 0.0)) + delta
-		var moved: bool = h.flat_pos().distance_to(pc.get("pos", h.flat_pos())) > 2.5
+		# walking along the wall: a step that leaves the wall is undone (the player slides along it and turns);
+		# a big jump (recall home, a knockback) takes him off the wall
+		var last: Vector3 = pc.get("pos", h.flat_pos())
+		var jump: float = h.flat_pos().distance_to(last)
+		var moved: bool = jump > 2.5
+		if not moved and not bot and jump > 0.001 and not h.dashing:
+			var wd := wall_dir_at(h, h.flat_pos())
+			if wd == Vector3.ZERO:
+				h.position.x = last.x
+				h.position.z = last.z
+				h.clear_path()
+				if h.is_player and g.hud != null and g.time - float(pc.get("hint_t", -10.0)) > 2.0:
+					pc["hint_t"] = g.time
+					g.hud.announce("End of the wall - press 3 (Wall Drop) or 4 to get down", Color(1.0, 0.8, 0.45), 1.2)
+			else:
+				pc["pos"] = h.flat_pos()
+				pc["wall"] = wd
+				pc["dist"] = _last_wall_d
 		if h.dead or moved or (h.dashing and not h.kit.has("perch_on_land")) or (bot and (h.has_path() or float(pc["idle"]) > 4.0)):
 			_end_perch(h)
 	var up: bool = h.kit.has("perch") or h.kit.has("flurry_t")
-	var lift: float = move_toward(float(h.kit.get("lift", 0.0)), 2.6 if up else 0.0, delta * (9.0 if up else 6.0))
+	var lift: float = move_toward(float(h.kit.get("lift", 0.0)), (3.4 if h.kit.has("perch") else 2.6) if up else 0.0, delta * (9.0 if up else 6.0))
 	h.kit["lift"] = lift
 	h.bar_height = 4.7 + lift
+
+static var _last_wall_d := 1.0
+
+## Direction to a wall right next to `p` (within ~1.6 m: he hugs the wall face), or ZERO when there is none.
+static func wall_dir_at(h, p: Vector3) -> Vector3:
+	var g = h.game
+	var best := Vector3.ZERO
+	var bd := 99.0
+	for k in 12:
+		var d := Vector3(cos(k * TAU / 12.0), 0, sin(k * TAU / 12.0))
+		for dist in [0.5, 0.9, 1.3, 1.6]:
+			if g.nav.is_solid(p + d * dist):
+				if dist < bd:
+					bd = dist
+					best = d
+				break
+	_last_wall_d = bd
+	return best

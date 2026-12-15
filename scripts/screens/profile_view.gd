@@ -1,6 +1,6 @@
 class_name ProfileView
 extends VBoxContainer
-## v1.5: the Profile screen with three tabs:
+## v1.5: the Profile screen with three tabs (and a Settings tab that opens the settings screen):
 ##   Info          - your name, account level, overall stats, role win rates and recent form
 ##   Match History - your last 50 matches; click one to see its full match report
 ##   Honors        - achievements (each pays coins once) and Protector mastery tiers
@@ -10,9 +10,11 @@ var content: Control
 var tab_btns: Dictionary = {}
 var on_back: Callable
 var overlay_parent: Control   # where a match report opens (full screen)
+var on_settings: Callable     # v1.5: the Settings tab opens the settings screen
 
-static func make(start_tab: String, back: Callable, overlay_host: Control) -> ProfileView:
+static func make(start_tab: String, back: Callable, overlay_host: Control, settings := Callable()) -> ProfileView:
 	var p := ProfileView.new()
+	p.on_settings = settings
 	p.tab = start_tab
 	p.on_back = back
 	p.overlay_parent = overlay_host
@@ -30,7 +32,10 @@ func _build() -> void:
 	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
 	tabs.add_theme_constant_override("separation", 10)
 	add_child(tabs)
-	for t in [["info", "Info"], ["history", "Match History"], ["honors", "Honors"]]:
+	var tab_list := [["info", "Info"], ["history", "Match History"], ["honors", "Honors"]]
+	if on_settings.is_valid():
+		tab_list.append(["settings", "Settings"])   # v1.5 (user): Settings lives in Profile
+	for t in tab_list:
 		var b := Button.new()
 		b.text = t[1]
 		b.toggle_mode = true
@@ -39,7 +44,10 @@ func _build() -> void:
 		var id: String = t[0]
 		b.pressed.connect(func():
 			Global.sound("click", null, 0.0, 0.0)
-			_show(id))
+			if id == "settings":
+				on_settings.call()
+			else:
+				_show(id))
 		tabs.add_child(b)
 		tab_btns[id] = b
 	content = PanelContainer.new()

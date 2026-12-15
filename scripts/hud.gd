@@ -1018,6 +1018,11 @@ func _draw_help() -> void:
 	var bh := lines.size() * 17.0 + 10.0
 	var x := overlay.size.x - 308.0
 	var y := overlay.size.y - PANEL_H - 20.0 - bh + 16.0
+	# v1.5: in Test Mode, sit to the left of the Test Mode panel instead of hiding under it
+	if game.practice != null and game.practice.panel != null and game.practice.panel.visible:
+		var pr: Rect2 = game.practice.panel.get_global_rect()
+		if pr.end.y > y - 16.0:
+			x = pr.position.x - 308.0
 	_box(Rect2(x, y - 16, 300, bh), Color(0.05, 0.06, 0.08, 0.55), Color(0.4, 0.36, 0.25, 0.6))
 	for l in lines:
 		_text(Vector2(x + 6, y), l, 12, Color(0.9, 0.9, 0.9, 0.9), HORIZONTAL_ALIGNMENT_LEFT, -1, false)
@@ -1064,7 +1069,7 @@ func toggle_shop() -> void:
 		shop_panel.reset_size()
 		shop_panel.position = Vector2((overlay.size.x - shop_panel.size.x) * 0.5, 60)
 		if game.practice != null:
-			shop_panel.position.x = maxf(8.0, overlay.size.x - shop_panel.size.x - 270.0)   # keep clear of the Test Mode panel
+			shop_panel.position.x = maxf(8.0, overlay.size.x - shop_panel.size.x - game.practice.panel.size.x - 24.0)   # keep clear of the Test Mode panel
 
 # ================================================================== v1.3: HoK-style shop
 var shop_sel: String = ""          # item shown in the detail pane
