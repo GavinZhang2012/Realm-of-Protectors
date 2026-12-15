@@ -20,6 +20,10 @@ var dodge_skill: float = 0.45   # v1.0: chance to sidestep an incoming skillshot
 var dodge_t: float = 0.0
 var dodge_until: float = 0.0
 var dodge_seen: Dictionary = {}
+var call_kind := ""            # v1.5: a signal from the player we are answering
+var call_pos := Vector3.ZERO
+var call_tgt = null
+var call_until := 0.0
 
 func _init(hero, g) -> void:
 	h = hero
@@ -211,9 +215,13 @@ func _think() -> void:
 	if retreating:
 		_retreat(enemies)
 		return
+	if call_kind == "retreat" and _follow_call():
+		return
 	var tgt = _choose_fight(enemies)
 	if tgt != null:
 		_fight(tgt)
+		return
+	if _follow_call():
 		return
 	if _roam():
 		return
@@ -285,6 +293,49 @@ func _roam() -> bool:
 		game.hud.feed("%s is roaming to gank %s" % [h.display_name, best.display_name], Global.team_color(h.team).lightened(0.3))
 	_move(best.flat_pos())
 	return true
+
+## v1.5 signals: answer the player's ping if we are close enough and healthy. Returns true if we come.
+func answer_call(kind: String, pos: Vector3, tgt) -> bool:
+	if h.dead or retreating or h.recall_t > 0.0 or h.hp_ratio() < 0.35:
+		return false
+	var d: float = h.flat_pos().distance_to(pos)
+	if d > (30.0 if kind == "retreat" else 75.0):
+		return false
+	call_kind = kind
+	call_pos = pos
+	call_tgt = tgt
+	call_until = game.time + (5.0 if kind == "retreat" else (15.0 if kind == "attack" else 18.0))
+	roam_target = null
+	if kind == "attack" and tgt != null and tgt.kind == "hero":
+		roam_target = tgt          # walk over; _choose_fight takes over in range
+		roam_until = call_until
+	return true
+
+func _follow_call() -> bool:
+	if call_kind == "":
+		return false
+	if game.time > call_until or (call_tgt != null and (not is_instance_valid(call_tgt) or call_tgt.dead)):
+		call_kind = ""
+		call_tgt = null
+		return false
+	if call_kind == "retreat":
+		if _enemy_heroes(24.0).is_empty():
+			call_kind = ""
+			return false
+		_move(h.fountain)
+		return true
+	var d: float = h.flat_pos().distance_to(call_pos)
+	if call_tgt != null and call_tgt.team != h.team and call_tgt.kind in ["monster", "tower", "core"] and d < 14.0:
+		h.cmd_attack(call_tgt)
+		if call_tgt.kind == "monster":
+			_monster_tick(call_tgt)
+		return true
+	if d > (10.0 if call_kind == "defend" else 6.0):
+		_move(call_pos)
+		return true
+	if call_kind == "gather":
+		call_kind = ""   # arrived: back to normal play (fights nearby are picked up first)
+	return false
 
 ## Vanguards Teleport into fights far away, or back to lane after a death / recall.
 func _try_teleport() -> bool:
@@ -545,6 +596,12 @@ func _lane(lane: String) -> void:
 	if front != null:
 		var p: float = game.lane_progress(lane, front.flat_pos(), h.team)
 		goal = game.lane_point(lane, h.team, p - (4.0 if h.ranged else 1.5))
+		# v1.5: if our wave is still behind our own outer tower (start of the match, a fresh wave),
+		# wait at the tower for it instead of walking back to meet it
+		var tw0 = game.outer_tower(h.team, lane)
+		var pt: float = game.lane_progress(lane, tw0.flat_pos(), h.team)
+		if p < pt and game.lane_progress(lane, me, h.team) > p:
+			goal = game.lane_point(lane, h.team, pt + 2.0)
 	else:
 		var tw2 = game.outer_tower(h.team, lane)
 		var p2: float = game.lane_progress(lane, tw2.flat_pos(), h.team)

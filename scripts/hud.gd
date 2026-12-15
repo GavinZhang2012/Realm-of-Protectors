@@ -309,6 +309,7 @@ func _draw_overlay() -> void:
 	_draw_team_panels()
 	_draw_feed()
 	_draw_minimap()
+	_draw_pings()
 	_draw_bottom()
 	_draw_next_item()
 	_draw_selected()
@@ -320,6 +321,7 @@ func _draw_overlay() -> void:
 		overlay.draw_rect(Rect2(Vector2.ZERO, overlay.size), Color(0.1, 0.1, 0.15, 0.35))
 		_text(Vector2(0, overlay.size.y * 0.42), "Respawning in %d" % int(ceil(game.player.respawn_t)), 40, Color(1, 0.85, 0.85), HORIZONTAL_ALIGNMENT_CENTER, overlay.size.x)
 		_text(Vector2(0, overlay.size.y * 0.42 + 32), "You can shop while dead (P)", 18, Color(0.9, 0.9, 0.9), HORIZONTAL_ALIGNMENT_CENTER, overlay.size.x)
+		_draw_recap()
 	if Input.is_key_pressed(KEY_TAB) and not game.game_over:
 		_draw_scoreboard()
 
@@ -825,7 +827,7 @@ func _draw_bottom() -> void:
 	for i in 2:
 		var sr := _spell_rect(i)
 		var sp: String = p.spells[i]
-		var sc: Color = {"flash": Color(0.85, 0.75, 0.2), "heal": Color(0.3, 0.75, 0.35), "smite": Color(0.85, 0.5, 0.15), "teleport": Color(0.6, 0.45, 0.95)}[sp]
+		var sc: Color = Icons.SPELL[sp][1] if Icons.SPELL.has(sp) else Color(0.6, 0.6, 0.7)
 		_box(sr.grow(2.0), sc.darkened(0.3))
 		Icons.draw_icon(overlay, "spell:" + sp, sr.grow(-2.0))
 		if p.spell_cd[i] > 0.0:
@@ -1006,6 +1008,7 @@ func _draw_help() -> void:
 		"%s: %s    %s: %s" % [K.call("spell1"), Hero.SPELLS[game.player.spells[0]]["name"], K.call("spell2"), Hero.SPELLS[game.player.spells[1]]["name"]],
 		"River water hurts: cross on the bridges",
 		"%s: stop    %s: recall    %s: shop" % [K.call("stop"), K.call("recall"), K.call("shop")],
+		"%s: signal (attack / gather / defend)    %s: retreat!" % [K.call("ping"), K.call("ping_retreat")],
 		"%s: buy the recommended next item" % K.call("buy"),
 		"Tab: scores   %s: camera lock   %s: centre" % [K.call("cam_lock"), K.call("center")],
 		"Esc > Settings: change keys and controls",
@@ -1515,6 +1518,12 @@ func _build_pause() -> void:
 	help.custom_minimum_size = Vector2(260, 44)
 	help.pressed.connect(func(): show_help = not show_help)
 	v.add_child(help)
+	var surr := Button.new()
+	surr.text = "Surrender vote"
+	surr.custom_minimum_size = Vector2(260, 44)
+	surr.tooltip_text = "After 5:00 your team can vote to give up (3 of 4 votes needed)."
+	surr.pressed.connect(_surrender_vote)
+	v.add_child(surr)
 	var quit := Button.new()
 	quit.text = "Quit to Main Menu"
 	quit.custom_minimum_size = Vector2(260, 44)
@@ -1553,49 +1562,44 @@ func _to_menu() -> void:
 
 func show_end(win: bool) -> void:
 	shop_panel.visible = false
-	end_panel = PanelContainer.new()
-	end_panel.add_theme_stylebox_override("panel", _panel_style())
-	end_panel.theme = UITheme.get_theme()
-	add_child(end_panel)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
-	end_panel.add_child(v)
-	var t := Label.new()
-	t.text = "VICTORY" if win else "DEFEAT"
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	t.add_theme_font_size_override("font_size", 54)
-	t.add_theme_color_override("font_color", Color(1, 0.85, 0.3) if win else Color(0.9, 0.35, 0.35))
-	v.add_child(t)
-	var p: Hero = game.player
-	var s := Label.new()
-	s.text = "Match length %d:%02d\nYou played %s %s (%s)\nK/D/A %d / %d / %d    CS %d    Level %d\nTeam kills %d - %d" % [
-		int(game.time) / 60, int(game.time) % 60, p.display_name, p.pdata["title"], Global.ROLE_INFO[p.role]["name"],
-		p.kills, p.deaths, p.assists, p.cs, p.level, game.team_kills[p.team], game.team_kills[1 - p.team]]
-	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	s.add_theme_font_size_override("font_size", 18)
-	v.add_child(s)
-	# v1.2: winning pays coins for skins
+	# v1.5: record the match (history, honors, mastery), pay coins, then the full match report
 	var reward := Global.reward_match(win)
-	var cl := Label.new()
-	cl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	cl.add_theme_font_size_override("font_size", 22)
-	if reward > 0:
-		cl.text = "+%d coins   (you have %s)" % [reward, Global.coins_text()]
-		cl.add_theme_color_override("font_color", Color(1, 0.85, 0.35))
-	elif Global.practice:
-		cl.text = "Test Mode pays no coins"
-		cl.add_theme_color_override("font_color", Color(0.75, 0.78, 0.85))
-	else:
-		cl.text = "Win a match to earn coins for skins   (you have %s)" % Global.coins_text()
-		cl.add_theme_color_override("font_color", Color(0.75, 0.78, 0.85))
-	v.add_child(cl)
-	var b := Button.new()
-	b.text = "Back to Main Menu"
-	b.custom_minimum_size = Vector2(300, 48)
-	b.pressed.connect(_to_menu)
-	v.add_child(b)
+	var m: Dictionary = Records.record_match(game)
+	m["coins"] = reward + _honor_coins(m)
+	for ms in m.get("missions_done", []):
+		m["coins"] = int(m["coins"]) + int(ms[1])
+	if Global.practice:
+		m["practice_note"] = "Test Mode and Hero Guides are not saved to your history and pay no coins."
+	end_panel = PanelContainer.new()
+	end_panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	add_child(end_panel)
+	var t := UITheme.title("VICTORY" if win else "DEFEAT", 96, Color(1, 0.85, 0.3) if win else Color(0.92, 0.35, 0.35))
+	end_panel.add_child(t)
 	end_panel.reset_size()
-	end_panel.position = (overlay.size - end_panel.size) * 0.5 + Vector2(0, 60)
+	end_panel.position = (overlay.size - end_panel.size) * 0.5 - Vector2(0, 80)
+	end_panel.modulate.a = 0.0
+	var tw := create_tween()
+	tw.tween_property(end_panel, "modulate:a", 1.0, 0.4)
+	await get_tree().create_timer(2.2).timeout
+	if not is_instance_valid(end_panel):
+		return
+	end_panel.queue_free()
+	var rep := MatchReport.make(m, [
+		["Play Again", func():
+			Global.menu_goto = "replay"
+			_to_menu()],
+		["Match History", func():
+			Global.menu_goto = "history"
+			_to_menu()],
+		["Main Menu", _to_menu]])
+	add_child(rep)
+	end_panel = null
+
+func _honor_coins(m: Dictionary) -> int:
+	var n := 0
+	for h in m.get("new_honors", []):
+		n += int(h[2])
+	return n
 
 ## The finished build item that `id` is a step toward.
 func _build_goal(id: String) -> String:
@@ -1611,3 +1615,128 @@ func _in_recipe(f: String, id: String) -> bool:
 		if c == id or _in_recipe(c, id):
 			return true
 	return false
+
+# ================================================================== v1.5 signals and death recap
+## Your team's pings: rings on the minimap and a marker with its text in the world.
+func _draw_pings() -> void:
+	var cam: Camera3D = game.camera_rig.cam
+	for p in game.pings:
+		if int(p["team"]) != game.player.team:
+			continue
+		var age: float = game.time - float(p["t"])
+		var col: Color = game.PING_INFO[p["kind"]][1]
+		var a := clampf(4.5 - age, 0.0, 1.0)
+		var mp := _to_mm(p["pos"])
+		for k in 2:
+			var rr := fmod(age * 1.4 + k * 0.5, 1.0)
+			overlay.draw_arc(mp, 4.0 + rr * 16.0, 0.0, TAU, 28, Color(col.r, col.g, col.b, (1.0 - rr) * a), 2.0)
+		overlay.draw_circle(mp, 4.0, Color(col.r, col.g, col.b, a))
+		var wp: Vector3 = p["pos"] + Vector3(0, 3.2, 0)
+		if cam.is_position_behind(wp):
+			continue
+		var sp := cam.unproject_position(wp) + Vector2(0, sin(age * 5.0) * 4.0)
+		var pop := minf(1.0, age * 5.0)
+		var rad := 17.0 * (0.6 + 0.4 * pop)
+		overlay.draw_circle(sp, rad + 3.0, Color(0, 0, 0, 0.55 * a))
+		overlay.draw_circle(sp, rad, Color(col.r * 0.35, col.g * 0.35, col.b * 0.35, 0.95 * a))
+		overlay.draw_arc(sp, rad, 0.0, TAU, 32, Color(col.r, col.g, col.b, a), 2.5)
+		_ping_glyph(p["kind"], sp, rad * 0.6, Color(col.r, col.g, col.b, a))
+		_text(sp + Vector2(-140, -rad - 10), str(p["text"]), 15, Color(col.r, col.g, col.b, a), HORIZONTAL_ALIGNMENT_CENTER, 280)
+
+func _ping_glyph(kind: String, c: Vector2, s: float, col: Color) -> void:
+	match kind:
+		"attack":   # crossed swords
+			overlay.draw_line(c + Vector2(-s, -s), c + Vector2(s, s), col, 3.0)
+			overlay.draw_line(c + Vector2(s, -s), c + Vector2(-s, s), col, 3.0)
+			overlay.draw_line(c + Vector2(-s, s * 0.4), c + Vector2(-s * 0.4, s), col, 2.0)
+			overlay.draw_line(c + Vector2(s, s * 0.4), c + Vector2(s * 0.4, s), col, 2.0)
+		"defend":   # shield
+			overlay.draw_colored_polygon(PackedVector2Array([c + Vector2(-s, -s), c + Vector2(s, -s), c + Vector2(s * 0.85, s * 0.2), c + Vector2(0, s * 1.1), c + Vector2(-s * 0.85, s * 0.2)]), col)
+		"retreat":  # warning sign
+			overlay.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -s * 1.1), c + Vector2(s * 1.1, s * 0.9), c + Vector2(-s * 1.1, s * 0.9)]), col)
+			overlay.draw_line(c + Vector2(0, -s * 0.4), c + Vector2(0, s * 0.3), Color(0, 0, 0, col.a), 3.0)
+			overlay.draw_circle(c + Vector2(0, s * 0.62), 1.8, Color(0, 0, 0, col.a))
+		_:          # gather: a target
+			overlay.draw_arc(c, s, 0.0, TAU, 24, col, 2.5)
+			overlay.draw_circle(c, s * 0.35, col)
+
+## While you are dead: who killed you and how (the last 15 seconds of damage, by type).
+func _draw_recap() -> void:
+	var rc: Dictionary = game.player.recap
+	if rc.is_empty() or (rc["rows"] as Array).is_empty():
+		return
+	var rows: Array = rc["rows"]
+	var w := 520.0
+	var r := Rect2((overlay.size.x - w) * 0.5, overlay.size.y * 0.42 + 56.0, w, 78.0 + rows.size() * 34.0)
+	overlay.draw_style_box(_sb(Color(0.05, 0.05, 0.08, 0.9), Color(0.85, 0.3, 0.3, 0.8), 8, 2), r)
+	_text(r.position + Vector2(0, 28), "Slain by %s" % rc["killer"], 21, Color(1, 0.62, 0.55), HORIZONTAL_ALIGNMENT_CENTER, w)
+	_text(r.position + Vector2(0, 50), "Damage taken in the last 15 s:  %d" % int(rc["total"]), 14, Color(0.78, 0.8, 0.86), HORIZONTAL_ALIGNMENT_CENTER, w)
+	var cols := {"phys": Color(1.0, 0.55, 0.3), "magic": Color(0.65, 0.5, 1.0), "true": Color(0.95, 0.95, 0.95)}
+	var lx := r.position.x + w - 190.0
+	for k in ["phys", "magic", "true"]:
+		overlay.draw_rect(Rect2(lx, r.position.y + 60, 9, 9), cols[k])
+		_text(Vector2(lx + 12, r.position.y + 69), {"phys": "Physical", "magic": "Magic", "true": "True"}[k], 11, Color(0.8, 0.82, 0.88))
+		lx += 62.0
+	var top: float = maxf(1.0, float(rows[0]["total"]))
+	var y := r.position.y + 78.0
+	for row in rows:
+		var ir := Rect2(r.position.x + 16, y, 28, 28)
+		var pid: String = row["pid"]
+		if pid != "" and Protectors.LIST.has(pid):
+			var pd: Dictionary = Protectors.LIST[pid]
+			Icons.draw_icon(overlay, "ab:" + str(pd["passive"]["name"]), ir, pd.get("color", Color(0.4, 0.4, 0.5)).darkened(0.3))
+		else:
+			overlay.draw_rect(ir, Color(0.25, 0.25, 0.3))
+			_text(ir.position + Vector2(0, 20), str(row["name"]).left(1), 16, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 28)
+		overlay.draw_rect(ir, Global.team_color(int(row["team"])), false, 2.0)
+		_text(Vector2(r.position.x + 54, y + 20), str(row["name"]), 16, Color(0.95, 0.95, 0.95))
+		var bx := r.position.x + 200.0
+		var bw := 230.0 * float(row["total"]) / top
+		overlay.draw_rect(Rect2(bx, y + 8, 230, 12), Color(0.12, 0.12, 0.16))
+		for k in ["phys", "magic", "true"]:
+			var segw: float = bw * float(row[k]) / maxf(1.0, float(row["total"]))
+			if segw > 0.0:
+				overlay.draw_rect(Rect2(bx, y + 8, segw, 12), cols[k])
+				bx += segw
+		_text(Vector2(r.position.x + w - 76, y + 20), str(int(row["total"])), 16, Color(1, 0.85, 0.6), HORIZONTAL_ALIGNMENT_RIGHT, 60)
+		y += 34.0
+
+## v1.5 surrender: after 5:00, your allied bots vote - they agree when the team is clearly behind.
+var surrender_next := 0.0
+
+func _surrender_vote() -> void:
+	toggle_pause()
+	if Global.practice:
+		announce("No surrender in Test Mode - quit from the pause menu", Color(1, 0.8, 0.5), 2.0)
+		return
+	if game.time < 300.0:
+		announce("You can start a surrender vote after 5:00", Color(1, 0.8, 0.5), 2.0)
+		return
+	if game.time < surrender_next:
+		announce("Next surrender vote in %ds" % int(ceil(surrender_next - game.time)), Color(1, 0.8, 0.5), 2.0)
+		return
+	surrender_next = game.time + 90.0
+	var t: int = game.player.team
+	var behind: int = game.behind_score(t)
+	var yes := 1
+	feed("You voted to surrender", Color(1, 0.75, 0.5))
+	var i := 0
+	for h in game.heroes:
+		if h == game.player or h.team != t:
+			continue
+		i += 1
+		var agree: bool = behind >= 8 or (behind >= 3 and randf() < 0.5)
+		yes += 1 if agree else 0
+		var hh = h
+		game.schedule(0.6 * i, func():
+			feed("%s voted %s" % [hh.display_name, "Yes" if agree else "No"], Color(0.6, 1.0, 0.6) if agree else Color(1, 0.55, 0.5)))
+	var passed := yes >= 3
+	game.schedule(0.6 * i + 0.8, func():
+		if game.game_over:
+			return
+		if passed:
+			kill_banner("SURRENDER", "Your team gave up (%d / 4 votes)" % yes, Color(0.9, 0.5, 0.45))
+			game.surrendered = t
+			game.schedule(2.0, func(): game._end_game(1 - t))
+		else:
+			announce("Surrender vote failed (%d / 4) - keep fighting!" % yes, Color(1, 0.85, 0.5), 2.5))

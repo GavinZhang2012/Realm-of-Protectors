@@ -293,15 +293,16 @@ static func rock(variant: int) -> ArrayMesh:
 static func grass_tuft() -> ArrayMesh:
 	return _cached("tuft", func():
 		var m := Mesher.new()
-		var base := Color(0.12, 0.26, 0.08)
-		var tip := Color(0.45, 0.62, 0.22)
-		for i in 9:
+		# v1.5: the base matches the ground colour so tufts blend in (they used to read as dark spikes)
+		var base := Color(0.2, 0.36, 0.12)
+		var tip := Color(0.52, 0.68, 0.27)
+		for i in 11:
 			var a := i * 2.4 + randf() * 0.4
-			var r := randf_range(0.02, 0.2)
+			var r := randf_range(0.02, 0.22)
 			var p := Vector3(cos(a) * r, 0, sin(a) * r)
-			var side := Vector3(-sin(a), 0, cos(a)) * 0.045
-			var h := randf_range(0.38, 0.72)
-			var lean := Vector3(cos(a), 0, sin(a)) * randf_range(0.08, 0.22)
+			var side := Vector3(-sin(a), 0, cos(a)) * 0.035
+			var h := randf_range(0.26, 0.5)
+			var lean := Vector3(cos(a), 0, sin(a)) * randf_range(0.06, 0.16)
 			m.add_tri(p - side, p + side, p + lean + Vector3(0, h, 0), base, base, tip)
 		return m.commit())
 
@@ -309,9 +310,9 @@ static func grass_tuft() -> ArrayMesh:
 static func tall_grass() -> ArrayMesh:
 	return _cached("tallgrass", func():
 		var m := Mesher.new()
-		var base := Color(0.1, 0.22, 0.07)
-		var tip := Color(0.5, 0.68, 0.24)
-		for i in 14:
+		var base := Color(0.17, 0.34, 0.1)    # v1.5: lusher, less black at the roots
+		var tip := Color(0.62, 0.8, 0.3)
+		for i in 20:
 			var a := i * 2.4 + randf() * 0.5
 			var r := randf_range(0.05, 0.45)
 			var p := Vector3(cos(a) * r, 0, sin(a) * r)

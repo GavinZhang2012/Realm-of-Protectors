@@ -29,7 +29,6 @@ func _ready() -> void:
 		Global.start_now = false
 		_start.call_deferred()
 		return
-	Global.music.play("menu")   # v1.5
 	theme = UITheme.get_theme()
 	_build_backdrop()
 	shade = ColorRect.new()
@@ -38,10 +37,28 @@ func _ready() -> void:
 	shade.color = Color(0.02, 0.03, 0.06, 0.25)
 	add_child(shade)
 	_main_screen()
+	# v1.5: after a match - Play Again starts the same setup, or open the match history
+	var goto := Global.menu_goto
+	Global.menu_goto = ""
+	if goto == "history":
+		_profile_screen("history")
+	elif goto == "replay":
+		_start()
+		return
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--menushot="):
 			if "--settings" in OS.get_cmdline_user_args():
 				_settings_screen()
+			elif "--profile" in OS.get_cmdline_user_args():
+				for tb in ["info", "history", "honors"]:
+					if ("--tab=" + tb) in OS.get_cmdline_user_args():
+						_profile_screen(tb)
+			elif "--loadout" in OS.get_cmdline_user_args():
+				selected_role = Global.player_role
+				selected_protector = Global.player_protector
+				_loadout_screen()
+			elif "--loading" in OS.get_cmdline_user_args():
+				LoadingScreen.open(get_tree(), Protectors.pick_lineup(Global.player_protector, Global.player_role), "Single Player vs Bots  -  4 vs 4  -  Normal")
 			elif "--training" in OS.get_cmdline_user_args():
 				_training_screen()
 			elif "--guides" in OS.get_cmdline_user_args():
@@ -143,6 +160,7 @@ func _heading(text: String, size: int) -> Label:
 # ------------------------------------------------------------------ title screen
 func _main_screen() -> void:
 	_clear()
+	Global.music.play("menu")   # v1.5: brave theme (also when coming back from the Skin Shop)
 	shade.color = Color(0.02, 0.03, 0.06, 0.2)
 	var v := VBoxContainer.new()
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -160,22 +178,77 @@ func _main_screen() -> void:
 	var train := _btn("Training", Vector2(380, 54))
 	train.tooltip_text = "How to Play, Hero Guides and %s." % ("the Effects Lab" if Global.admin else "Test Mode")
 	train.pressed.connect(_training_screen)
+	var prof := _btn("Profile", Vector2(380, 54))
+	prof.tooltip_text = "Your info, match history and honors."
+	prof.pressed.connect(func(): _profile_screen("info"))
 	var skins := _btn("Skin Shop", Vector2(380, 54))
 	skins.pressed.connect(_skins_screen)
-	var sett := _btn("Settings", Vector2(380, 54))
-	sett.pressed.connect(_settings_screen)
-	var quit := _btn("Quit", Vector2(380, 54))
-	quit.pressed.connect(func(): get_tree().quit())
-	for b in [play, train, skins, sett, quit]:
+	# v1.5: at most four big buttons (user request): no Quit (close the window instead),
+	# Settings is a small gear button in the top-left corner.
+	for b in [play, train, prof, skins]:
 		var c := CenterContainer.new()
 		c.add_child(b)
 		v.add_child(c)
 	v.add_child(_coin_badge())
+	screen_root.add_child(_missions_panel())
+	var sett := _btn("⚙  Settings", Vector2(170, 44), 18)
+	sett.tooltip_text = "Sound, graphics, controls and key binds."
+	sett.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	sett.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	sett.pressed.connect(_settings_screen)
+	screen_root.add_child(sett)
+
+## v1.5: your rank and today's 3 daily missions (right side of the title screen).
+func _missions_panel() -> Control:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UITheme.box(Color(0.05, 0.06, 0.09, 0.86), UITheme.GOLD.darkened(0.2), 10, 2, 16.0))
+	p.size_flags_horizontal = Control.SIZE_SHRINK_END
+	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	p.custom_minimum_size = Vector2(360, 0)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	p.add_child(v)
+	v.add_child(_label("Ranked", 15, Color(0.75, 0.78, 0.85)))
+	v.add_child(_label(Records.rank_text(), 22, Records.rank_color()))
+	v.add_child(HSeparator.new())
+	v.add_child(_label("Daily Missions", 22, UITheme.GOLD_BRIGHT))
+	for ms in Records.daily_list():
+		var row := VBoxContainer.new()
+		row.add_theme_constant_override("separation", 2)
+		var t := _label(("✓  " if ms["done"] else "") + str(ms["text"]), 16, Color(0.6, 1.0, 0.7) if ms["done"] else Color(0.92, 0.92, 0.95))
+		t.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		row.add_child(t)
+		var bar := ProgressBar.new()
+		bar.show_percentage = false
+		bar.max_value = float(ms["goal"])
+		bar.value = float(ms["prog"])
+		bar.custom_minimum_size = Vector2(0, 8)
+		var fill := StyleBoxFlat.new()
+		fill.bg_color = Color(0.45, 0.9, 0.55) if ms["done"] else UITheme.GOLD
+		var bg := StyleBoxFlat.new()
+		bg.bg_color = Color(0.13, 0.14, 0.19)
+		bar.add_theme_stylebox_override("fill", fill)
+		bar.add_theme_stylebox_override("background", bg)
+		row.add_child(bar)
+		var s := _label("Done  -  +%d coins paid" % ms["coins"] if ms["done"] else "%d / %d   -   +%d coins" % [ms["prog"], ms["goal"], ms["coins"]], 13, Color(1, 0.85, 0.45) if not ms["done"] else Color(0.6, 0.9, 0.65))
+		s.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		row.add_child(s)
+		v.add_child(row)
+	v.add_child(_label("New missions every day. Test Mode does not count.", 12, Color(0.6, 0.63, 0.7)))
+	return p
+
+# ------------------------------------------------------------------ profile (v1.5)
+## Info, Match History and Honors (see ProfileView).
+func _profile_screen(tab := "info") -> void:
+	_clear()
+	shade.color = Color(0.02, 0.03, 0.06, 0.6)
+	screen_root.add_child(ProfileView.make(tab, _main_screen, self))
 
 # ------------------------------------------------------------------ training hub (v1.5)
 ## One place for learning: How to Play, Hero Guides, and the Effects Lab (admin) or Test Mode.
 func _training_screen() -> void:
 	_clear()
+	Global.music.play("training")   # v1.5: the brave march plays across Training
 	shade.color = Color(0.02, 0.03, 0.06, 0.45)
 	var v := VBoxContainer.new()
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -229,6 +302,7 @@ func _training_card(title: String, desc: String, action: String, fn: Callable, c
 # ------------------------------------------------------------------ hero guides (v1.1)
 func _guides_screen() -> void:
 	_clear()
+	Global.music.play("training")   # v1.5: the brave march plays across Training
 	shade.color = Color(0.02, 0.03, 0.06, 0.5)
 	var v := VBoxContainer.new()
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -306,6 +380,7 @@ func _settings_screen(back_to_setup := false) -> void:
 # ------------------------------------------------------------------ how to play
 func _howto_screen() -> void:
 	_clear()
+	Global.music.play("training")   # v1.5: the brave march plays across Training
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 12)
 	shade.color = Color(0.02, 0.03, 0.06, 0.45)
@@ -393,15 +468,20 @@ func _setup_screen() -> void:
 	opts.add_theme_constant_override("separation", 24)
 	v.add_child(opts)
 	var dl := Label.new()
-	dl.text = "Bot difficulty:"
+	dl.text = "Match:"
 	dl.add_theme_font_size_override("font_size", 18)
 	opts.add_child(dl)
 	var diff := OptionButton.new()
 	for i in Global.DIFFICULTY_NAMES.size():
-		diff.add_item(Global.DIFFICULTY_NAMES[i], i)
-	diff.selected = Global.difficulty
-	diff.custom_minimum_size = Vector2(160, 40)
-	diff.item_selected.connect(func(i): Global.difficulty = i)
+		diff.add_item("Casual - " + Global.DIFFICULTY_NAMES[i] + " bots", i)
+	diff.add_item("Ranked - " + Records.rank_text(), 3)
+	diff.selected = 3 if Global.ranked else Global.difficulty
+	diff.custom_minimum_size = Vector2(250, 40)
+	diff.tooltip_text = "Ranked: win to earn stars and climb from Bronze to Mythic. The bots get harder as you rank up."
+	diff.item_selected.connect(func(i):
+		Global.ranked = i == 3
+		if i < 3:
+			Global.difficulty = i)
 	opts.add_child(diff)
 	var al := CheckBox.new()
 	al.text = "Auto-level my abilities"
@@ -409,10 +489,18 @@ func _setup_screen() -> void:
 	al.toggled.connect(func(on): Global.auto_level = on)
 	opts.add_child(al)
 	var ab := CheckBox.new()
-	ab.text = "Auto-buy recommended equipment"
+	ab.text = "Auto-buy my build"
 	ab.button_pressed = Global.auto_buy
 	ab.toggled.connect(func(on): Global.auto_buy = on)
 	opts.add_child(ab)
+	var sr := CheckBox.new()
+	sr.text = "Show my attack range"
+	sr.tooltip_text = "A ring under your Protector: enemies inside it can be hit by your basic attack."
+	sr.button_pressed = Global.show_range
+	sr.toggled.connect(func(on):
+		Global.show_range = on
+		Global.save_settings())
+	opts.add_child(sr)
 	var ql := Label.new()
 	ql.text = "Graphics:"
 	ql.add_theme_font_size_override("font_size", 18)
@@ -609,6 +697,23 @@ func _start() -> void:
 	if not Protectors.LIST.has(Global.player_protector) or not Global.player_role in Protectors.roles_of(Global.player_protector):   # v1.5: flex picks are allowed
 		Global.player_protector = Protectors.for_role(Global.player_role)[0]
 	Global.music.stop()
+	# v1.5: pick both teams now and show the loading screen while the map is built
+	if Global.ranked and not Global.practice:
+		Global.difficulty = Records.ranked_difficulty()   # v1.5: bots follow your rank
+	Global.lineup = Protectors.pick_lineup(Global.player_protector, Global.player_role, Global.practice)
+	var sub := "Single Player vs Bots  -  4 vs 4  -  %s" % Global.DIFFICULTY_NAMES[clampi(Global.difficulty, 0, 2)]
+	if Global.ranked and not Global.practice:
+		sub = "Ranked  -  %s  -  %s bots" % [Records.rank_text(), Global.DIFFICULTY_NAMES[Global.difficulty]]
+	if Global.guide != "":
+		sub = "Hero Guide  -  %s" % str(Protectors.LIST[Global.guide]["name"])
+	elif Global.effects_lab:
+		sub = "Effects Lab"
+	elif Global.practice:
+		sub = "Test Mode  -  practice on dummies"
+	if not (Global.autotest or Global.uitest or Global.passivetest):
+		LoadingScreen.open(get_tree(), Global.lineup, sub)
+		await get_tree().process_frame
+		await get_tree().process_frame
 	get_tree().change_scene_to_file("res://scenes/game.tscn")
 
 # ------------------------------------------------------------------ skin shop (v1.2)
@@ -636,6 +741,7 @@ func _coin_badge() -> Control:
 
 func _skins_screen() -> void:
 	_clear()
+	Global.music.play("shop")   # v1.5: the calm theme plays in the Skin Shop
 	shade.color = Color(0.02, 0.03, 0.06, 0.55)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
@@ -831,12 +937,48 @@ func _animate_preview(delta: float) -> void:
 		sp.rotation.y = shop_t * 1.5
 
 ## Skin picker on the setup screen: Default / the hero's skin (if owned).
+## v1.5: your loadout (2 spells + build) on the setup screen, with a button to change it.
+func _loadout_summary() -> void:
+	var l := _label("Loadout:", 18)
+	skin_row.add_child(l)
+	var keys: Array = []
+	for sp in Loadout.spells_for(selected_protector, selected_role):
+		keys.append("spell:" + sp)
+	keys.append("")
+	for id in Loadout.build_for(selected_protector, selected_role):
+		keys.append("item:" + id)
+	for k in keys:
+		if k == "":
+			var sep := VSeparator.new()
+			skin_row.add_child(sep)
+			continue
+		var iv := IconView.new()
+		iv.key = k
+		iv.custom_minimum_size = Vector2(40, 40)
+		iv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var parts: PackedStringArray = k.split(":")
+		iv.tooltip_text = str(Hero.SPELLS[parts[1]]["name"]) if parts[0] == "spell" else str(Items.LIST[parts[1]]["name"])
+		skin_row.add_child(iv)
+	var e := _btn("Edit Loadout", Vector2(180, 40), 17)
+	e.tooltip_text = "Choose your battle spells and item build for this Protector."
+	e.pressed.connect(_loadout_screen)
+	skin_row.add_child(e)
+	skin_row.add_child(VSeparator.new())
+
+func _loadout_screen() -> void:
+	Global.player_role = selected_role
+	Global.player_protector = selected_protector
+	_clear()
+	shade.color = Color(0.02, 0.03, 0.06, 0.6)
+	screen_root.add_child(LoadoutView.make(selected_protector, selected_role, _setup_screen))
+
 func _skin_row_refresh() -> void:
 	if skin_row == null or not is_instance_valid(skin_row):
 		return
 	for ch in skin_row.get_children():
 		skin_row.remove_child(ch)
 		ch.queue_free()
+	_loadout_summary()   # v1.5
 	var sk: Dictionary = Skins.for_hero(selected_protector)
 	if sk.is_empty():
 		return

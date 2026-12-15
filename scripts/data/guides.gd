@@ -331,4 +331,19 @@ const LIST := {
 				"steps": [["approach", 12.0], ["cast", 3], ["attack", 4]]},
 		],
 	},
+	"iskra": {
+		"how": "Two heroes in one. On the ground: leap in and strike up close. On a wall: shoot from far away, dive with your hawk, then drop on a target to finish them.",
+		"passive": "Wallwing: Wall Climb puts you on a wall and you STAY there - you can't walk off. Your attacks become long-range bolts and every skill changes (watch the icons). The only ways down are Wall Drop (3) or your ultimate (4), or being knocked out of the sky during Wall Flight. Landing makes your next attack Swoop.",
+		"tips": [
+			"Talon Dive: your hawk smashes a spot. Short range on the ground, 11 m from the wall (Sky Dive).",
+			"Wall Climb: aim at rocks, a jungle wall or the map edge. On the wall it becomes Wall Flight: fly to another wall while you shoot - but any stun, root or silence knocks you out of the sky.",
+			"Shadow Talon leaps onto any enemy (great for jungle camps). On the wall it is Wall Drop, your way down: drop onto an enemy or any spot within 12 m with a heavy, slowing hit (free to cast).",
+			"Thousand Talons: 7 strikes from the air, untargetable, then a dive. From a wall you drop down to use it."],
+		"combos": [
+			{"name": "Leap and dive", "desc": "Leap in with Shadow Talon, smash them with Talon Dive and keep striking.",
+				"steps": [["approach", 8.0], ["cast", 2], ["wait", 0.3], ["cast", 0], ["attack", 3]]},
+			{"name": "Thousand Talons", "desc": "Slow them with Talon Dive, then finish with your ultimate from the air.",
+				"steps": [["approach", 5.0], ["cast", 0], ["attack", 2], ["low", 0.4], ["cast", 3], ["wait", 1.8], ["attack", 2]]},
+		],
+	},
 }

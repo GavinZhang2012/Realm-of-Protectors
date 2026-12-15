@@ -74,6 +74,8 @@ static func cast(h, slot: int, aim: Vector3, tgt) -> bool:
 	var t: String = a["type"]
 	var style: String = h.pdata["style"]
 	h.anim_cast(t)
+	if Global.sfx:
+		Global.sfx.play_hero("ab_%s_%d" % [h.pid, slot], origin)   # v1.5: each Protector sounds different
 	if slot == 3:
 		ult_cast(h, a, origin, point, dir, col)
 	match t:

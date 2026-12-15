@@ -40,6 +40,7 @@ func build(p: Node3D, nav_grid, q: int) -> void:
 	_ground()
 	_walls_and_forest()
 	_river_decor()
+	_river_details()   # v1.5: boats, docks, barrels, lantern buoys
 	_bridge()
 	_bases()
 	_plants()
@@ -577,7 +578,7 @@ func _plants() -> void:
 	var tuft_c: Array = []
 	var flowers: Array = []
 	var flower_c: Array = []
-	var target := 15000 if quality >= 2 else 6000
+	var target := 10000 if quality >= 2 else 4500   # v1.5: fewer, in patches
 	var ftarget := 1400 if quality >= 2 else 500
 	var palette := [Color(1, 1, 0.95), Color(1, 0.86, 0.3), Color(1, 0.62, 0.78), Color(0.75, 0.68, 1.0), Color(1, 0.45, 0.35)]
 	var tries := 0
@@ -592,7 +593,7 @@ func _plants() -> void:
 		if data[i + LANE] > 0.3 or data[i + WATER] > 0.05 or data[i + SAND] > 0.45 or data[i + STONE] > 0.3 or data[i + WALL] > 0.2:
 			continue
 		var cl := _fnoise.get_noise_2d(x, z)
-		if tufts.size() < target and randf() < 0.3 + 0.7 * smoothstep(-0.3, 0.5, cl):
+		if tufts.size() < target and randf() < 0.05 + 0.95 * smoothstep(-0.1, 0.45, cl):
 			var s := randf_range(0.8, 1.35)
 			tufts.append(Transform3D(Basis(Vector3.UP, randf() * TAU).scaled(Vector3(s, s * randf_range(0.75, 1.3), s)), Vector3(x, 0, z)))
 			var k := randf_range(0.82, 1.0)
@@ -674,3 +675,91 @@ func _minimap(extent: float) -> void:
 				var c3 := img.get_pixel(px, py)
 				img.set_pixel(px, py, c3.darkened(0.35))
 	minimap_tex = ImageTexture.create_from_image(img)
+# ================================================================== v1.5: life on the river
+## Rowboats (one tied up at each dock), small wooden docks, floating barrels, lantern buoys and
+## driftwood. Pure decoration: none of it blocks movement. Kept off the bridges and boss pits.
+func _river_details() -> void:
+	var along := (RIVER_B - RIVER_A).normalized()
+	var perp := Vector3(along.z, 0, -along.x)
+	var mid := (RIVER_A + RIVER_B) * 0.5
+	var at := func(a: float, side: float) -> Vector3:
+		return mid + along * a + perp * side
+	var yaw_along := atan2(along.x, along.z)
+	# rowboats drifting between the bridges
+	for b in [[-12.0, 1.4, 0.3], [12.0, -1.6, -0.4], [-35.0, -1.0, 2.6], [35.0, 1.2, -2.5]]:
+		_boat(at.call(b[0], b[1]), yaw_along + b[2], true)
+	# docks on the banks, each with a boat tied up
+	for d in [[-16.0, 1.0], [16.0, -1.0]]:
+		var base: Vector3 = at.call(d[0], d[1] * 6.2)
+		var dock := Node3D.new()
+		dock.position = base
+		dock.rotation.y = atan2(-perp.x * d[1], -perp.z * d[1])
+		parent.add_child(dock)
+		for k in 6:
+			Models.part(dock, Models.box(Vector3(1.9, 0.12, 0.5)), Models.WOOD.lightened(0.05 * (k % 2)), Vector3(0, 0.42, k * 0.55))
+		for px in [-0.85, 0.85]:
+			for pz in [0.0, 1.6, 3.0]:
+				Models.part(dock, Models.cyl(0.09, 0.11, 1.1, 6), Models.WOOD.darkened(0.25), Vector3(px, 0.2, pz))
+		Models.part(dock, Models.cyl(0.18, 0.18, 0.5, 8), Color(0.45, 0.3, 0.2), Vector3(0.55, 0.73, 2.6))     # a barrel on the dock
+		Models.part(dock, Models.torus(0.12, 0.22), Color(0.75, 0.7, 0.55), Vector3(-0.5, 0.52, 2.2), Vector3(90, 0, 0))   # coiled rope
+		_boat(base + Vector3(dock.basis.z.x, 0, dock.basis.z.z) * 3.0 + Vector3(dock.basis.x.x, 0, dock.basis.x.z) * 1.6, yaw_along, false)
+	# floating barrels and driftwood
+	for k in 7:
+		var p: Vector3 = at.call(randf_range(-55.0, 55.0), randf_range(-2.6, 2.6))
+		if MapData.on_bridge(p) or p.distance_to(MapData.DRAKE_POS) < 9.0 or p.distance_to(MapData.COLOSSUS_POS) < 9.0:
+			continue
+		var n := Node3D.new()
+		n.position = p + Vector3(0, 0.05, 0)
+		parent.add_child(n)
+		if k % 3 == 2:
+			Models.part(n, Models.cyl(0.16, 0.2, 2.2, 7), Color(0.4, 0.3, 0.2), Vector3.ZERO, Vector3(90, randf() * 180.0, 0))   # driftwood log
+		else:
+			Models.part(n, Models.cyl(0.26, 0.26, 0.6, 9), Color(0.5, 0.33, 0.2), Vector3(0, 0.05, 0), Vector3(80, 0, randf() * 90.0))
+			Models.part(n, Models.torus(0.25, 0.29), Color(0.3, 0.3, 0.32), Vector3(0, 0.05, 0), Vector3(-10, 0, randf() * 90.0))
+		_bob(n, 0.08, randf_range(1.6, 2.4))
+	# lantern buoys that glow at the river bends
+	for a in [-44.0, -28.0, 28.0, 44.0]:
+		var p2: Vector3 = at.call(a, 2.3 if int(a) % 2 == 0 else -2.3)
+		var buoy := Node3D.new()
+		buoy.position = p2
+		parent.add_child(buoy)
+		Models.part(buoy, Models.cyl(0.25, 0.35, 0.5, 8), Color(0.85, 0.25, 0.2), Vector3(0, 0.15, 0))
+		Models.part(buoy, Models.cyl(0.05, 0.05, 0.6, 6), Color(0.3, 0.3, 0.3), Vector3(0, 0.7, 0))
+		Models.part(buoy, Models.sphere(0.14, 8), Color(1.0, 0.8, 0.4), Vector3(0, 1.05, 0), Vector3.ZERO, 5.0)
+		if quality >= 1:
+			var l := OmniLight3D.new()
+			l.light_color = Color(1.0, 0.8, 0.45)
+			l.light_energy = 1.2
+			l.omni_range = 4.0
+			l.position = Vector3(0, 1.1, 0)
+			buoy.add_child(l)
+		_bob(buoy, 0.1, randf_range(1.8, 2.6))
+
+## A small rowboat with seats and oars. `drift` boats also rock gently.
+func _boat(p: Vector3, yaw: float, drift: bool) -> void:
+	var n := Node3D.new()
+	n.position = p + Vector3(0, 0.12, 0)
+	n.rotation.y = yaw
+	parent.add_child(n)
+	var hull := Color(0.5, 0.32, 0.18)
+	var paint := Color(0.25, 0.45, 0.6) if randf() < 0.5 else Color(0.7, 0.25, 0.2)
+	Models.part(n, Models.box(Vector3(1.2, 0.4, 2.2)), hull, Vector3(0, 0.1, 0))
+	Models.part(n, Models.box(Vector3(0.85, 0.42, 0.85)), hull, Vector3(0, 0.1, 1.25), Vector3(0, 45, 0), 0.0, Vector3(1, 1, 1))   # pointed bow
+	Models.part(n, Models.box(Vector3(1.25, 0.08, 2.25)), paint, Vector3(0, 0.3, 0))      # painted rim
+	Models.part(n, Models.box(Vector3(1.0, 0.06, 2.0)), hull.darkened(0.35), Vector3(0, 0.27, 0))   # inside
+	for z in [-0.45, 0.45]:
+		Models.part(n, Models.box(Vector3(1.1, 0.07, 0.28)), hull.lightened(0.15), Vector3(0, 0.36, z))   # seats
+	for sx in [-1.0, 1.0]:
+		Models.part(n, Models.box(Vector3(0.06, 0.06, 1.8)), Models.WOOD.lightened(0.1), Vector3(sx * 0.85, 0.32, 0.1), Vector3(0, sx * 25.0, sx * -12.0))   # oars
+	if drift:
+		_bob(n, 0.07, randf_range(2.0, 2.8))
+
+## Gentle bob on the water.
+func _bob(n: Node3D, h: float, t: float) -> void:
+	var y := n.position.y
+	var tb := n.create_tween().set_loops()
+	tb.tween_property(n, "position:y", y + h, t).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tb.tween_property(n, "position:y", y - h * 0.5, t).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	var tr := n.create_tween().set_loops()
+	tr.tween_property(n, "rotation:z", 0.05, t * 1.3).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tr.tween_property(n, "rotation:z", -0.05, t * 1.3).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)

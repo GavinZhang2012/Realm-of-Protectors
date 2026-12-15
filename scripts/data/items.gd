@@ -151,6 +151,9 @@ const BUILDS := {
 	"corsa@stalker": ["ironbark_talon", "warrior_treads", "warlord_axe", "heart_mountain", "titan_aegis", "phoenix_plume"],
 	"kaida@stalker": ["bloodfang_talon", "warrior_treads", "storm_blade", "crimson_reaver", "warlord_axe", "phoenix_plume"],
 	"thorne@vanguard": ["warrior_treads", "warlord_axe", "heart_mountain", "bramble_mail", "titan_aegis", "phoenix_plume"],
+	# v1.5 Iskra (Wallwing): jungle, and Mid Lane as a flex pick
+	"iskra": ["bloodfang_talon", "swiftstrike_greaves", "storm_blade", "doombringer", "crimson_reaver", "phoenix_plume"],
+	"iskra@arcanist": ["swiftstrike_greaves", "viper_edge", "doombringer", "storm_blade", "crimson_reaver", "phoenix_plume"],
 }
 ## Fallback per role (for Protectors without their own build).
 const ROLE_BUILDS := {

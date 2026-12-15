@@ -64,6 +64,9 @@ const ABILITY := {
 	"Ember Barrage": ["arrows", Color(1.0, 0.55, 0.2)], "Ascend": ["flame", GOLD],
 	"Loaded Round": ["bullet", Color(1.0, 0.6, 0.3)], "Flip Shot": ["wind", Color(0.6, 0.75, 1.0)], "Sticky Bomb": ["burst", Color(1.0, 0.6, 0.3)],
 	"Bolas": ["roots", Color(0.8, 0.65, 0.45)], "Siege Cannon": ["gun", GOLD],
+	"Wallwing": ["feather", Color(1.0, 0.75, 0.35)], "Talon Dive": ["claw", Color(1.0, 0.75, 0.35)], "Sky Dive": ["claw", Color(1.0, 0.85, 0.55)],
+	"Wall Climb": ["mountain", Color(1.0, 0.75, 0.35)], "Wall Flight": ["wind", Color(1.0, 0.85, 0.55)], "Shadow Talon": ["fang", Color(1.0, 0.7, 0.3)],
+	"Wall Drop": ["comet", Color(1.0, 0.85, 0.55)], "Thousand Talons": ["feather", Color(1.0, 0.65, 0.25)],
 	"Twin Craft": ["leaf", Color(0.85, 1.0, 0.6)], "Split Arrow": ["arrow", Color(0.85, 1.0, 0.6)], "Reaping Dash": ["dagger", Color(0.85, 1.0, 0.6)],
 	"Shift": ["swirl", Color(0.85, 1.0, 0.6)], "Thorn Trap": ["thorn", Color(0.6, 0.9, 0.4)], "Whirling Blades": ["axe", Color(0.85, 1.0, 0.6)],
 	"Verdant Volley": ["arrows_rain", Color(0.7, 1.0, 0.5)], "Wild Hunt": ["claw", Color(0.85, 1.0, 0.6)],
@@ -104,7 +107,12 @@ const CAT_BG := {"attack": Color(0.55, 0.18, 0.15), "magic": Color(0.35, 0.2, 0.
 const SPELL := {"flash": ["bolt", Color(1.0, 0.95, 0.45), Color(0.6, 0.5, 0.1)],
 	"heal": ["cross", Color(0.6, 1.0, 0.6), Color(0.15, 0.45, 0.2)],
 	"smite": ["burst", Color(1.0, 0.65, 0.25), Color(0.55, 0.25, 0.08)],
-	"teleport": ["swirl", Color(0.75, 0.6, 1.0), Color(0.28, 0.16, 0.5)]}
+	"teleport": ["swirl", Color(0.75, 0.6, 1.0), Color(0.28, 0.16, 0.5)],
+	"barrier": ["shield", Color(1.0, 0.88, 0.5), Color(0.5, 0.38, 0.12)],
+	"purify": ["drop", Color(0.75, 0.95, 1.0), Color(0.15, 0.35, 0.5)],
+	"sprint": ["feather", Color(0.6, 1.0, 0.85), Color(0.12, 0.42, 0.35)],
+	"scorch": ["flame", Color(1.0, 0.55, 0.25), Color(0.5, 0.15, 0.08)],
+	"frostbite": ["wind", Color(0.65, 0.88, 1.0), Color(0.15, 0.25, 0.5)]}
 
 static var _ci: CanvasItem
 static var _r: Rect2

@@ -130,12 +130,25 @@ void fragment() {
 		float w1 = nz(p * 0.06 + flow);
 		float w2 = nz(p * 0.11 - flow * 1.4 + 0.5);
 		float depth = smoothstep(0.45, 1.0, s.g);
-		vec3 wc = mix(water_shallow, water_deep, depth);
+		// v1.5: clear teal shallows by the banks, deep blue-green in the middle
+		vec3 wc = mix(vec3(0.3, 0.68, 0.62), vec3(0.04, 0.24, 0.34), depth);
 		wc *= 0.9 + 0.2 * (w1 + w2 - 1.0);
-		// moving caustic lines
-		vec3 vc = voronoi(p * 0.35 + vec2(TIME * 0.12, TIME * 0.07));
-		float caustic = 1.0 - smoothstep(0.0, 0.07, vc.y - vc.x);
-		wc += vec3(0.25, 0.45, 0.45) * caustic * (1.0 - depth * 0.6) * 0.35;
+		// v1.5: soft caustics - two small, noise-warped layers (no visible cell grid any more)
+		vec2 warp = vec2(nz(p * 0.08 + flow), nz(p * 0.08 - flow + 0.37)) * 3.0;
+		vec3 vc = voronoi(p * 0.7 + warp + vec2(TIME * 0.15, TIME * 0.09));
+		vec3 vc2 = voronoi(p * 1.1 - warp * 0.7 + vec2(-TIME * 0.11, TIME * 0.13));
+		float caustic = (1.0 - smoothstep(0.0, 0.12, vc.y - vc.x)) * (1.0 - smoothstep(0.0, 0.16, vc2.y - vc2.x));
+		caustic += 0.35 * (1.0 - smoothstep(0.0, 0.08, vc.y - vc.x));
+		wc += vec3(0.35, 0.55, 0.5) * caustic * (1.0 - depth * 0.75) * 0.22;
+		// flow streaks running down the river (it flows along x = z)
+		vec2 along = vec2(0.7071, 0.7071);
+		float sx = dot(p, along);
+		float sy = dot(p, vec2(-0.7071, 0.7071));
+		float streak = nz(vec2(sx * 0.02 - TIME * 0.04, sy * 0.12));
+		wc += vec3(0.06, 0.1, 0.1) * smoothstep(0.55, 0.85, streak) * (0.3 + depth * 0.7);
+		// sun glints
+		float gl = nz(p * 0.9 + flow * 6.0) * nz(p * 1.3 - flow * 5.0);
+		wc += vec3(1.0, 0.98, 0.9) * smoothstep(0.5, 0.56, gl) * 0.35;
 		// foam along the shore
 		float edge = abs(s.g - 0.42 + (w1 - 0.5) * 0.18);
 		float foam = (1.0 - smoothstep(0.0, 0.07, edge)) * smoothstep(0.3, 0.7, nz(p * 0.25 + flow * 3.0));

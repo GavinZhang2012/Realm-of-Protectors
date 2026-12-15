@@ -5,9 +5,9 @@ extends Unit
 const CAMP_TYPES := {
 	"wolves": {"name": "Shadow Wolves", "gold": 80, "xp": 225.0, "respawn": 60.0, "first": 15.0,
 		"monsters": [
-			{"name": "Alpha Wolf", "shape": "wolf", "hp": 750.0, "ad": 22.0, "size": 1.4, "color": Color(0.35, 0.35, 0.42), "off": Vector3(0, 0, 0)},
-			{"name": "Wolf", "shape": "wolf", "hp": 280.0, "ad": 9.0, "size": 0.9, "color": Color(0.45, 0.45, 0.5), "off": Vector3(2.5, 0, 1.5)},
-			{"name": "Wolf", "shape": "wolf", "hp": 280.0, "ad": 9.0, "size": 0.9, "color": Color(0.45, 0.45, 0.5), "off": Vector3(-2.5, 0, 1.5)},
+			{"name": "Alpha Wolf", "shape": "wolf", "hp": 750.0, "ad": 22.0, "size": 1.4, "color": Color(0.42, 0.4, 0.5), "off": Vector3(0, 0, 0)},
+			{"name": "Wolf", "shape": "wolf", "hp": 280.0, "ad": 9.0, "size": 0.9, "color": Color(0.58, 0.56, 0.62), "off": Vector3(2.5, 0, 1.5)},
+			{"name": "Wolf", "shape": "wolf", "hp": 280.0, "ad": 9.0, "size": 0.9, "color": Color(0.58, 0.56, 0.62), "off": Vector3(-2.5, 0, 1.5)},
 		]},
 	"raptors": {"name": "Ember Raptors", "gold": 80, "xp": 225.0, "respawn": 60.0, "first": 15.0,
 		"monsters": [

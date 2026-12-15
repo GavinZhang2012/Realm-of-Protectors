@@ -73,6 +73,8 @@ static func cast(h, a: Dictionary, rank: int, slot: int, origin: Vector3, point:
 			if victim == null:
 				return false
 			_flurry(h, a, rank, victim, col)
+		"bird_dive", "climb", "wall_flight", "wall_drop":
+			return _iskra_cast(h, a, rank, origin, point, dir, aim, col)
 		"transform":
 			Abilities.aoe(h, a, rank, origin, col)
 			start_transform(h, a, col)
@@ -114,6 +116,8 @@ static func _apply_stance(h) -> void:
 	h.add_buff("Stance", sb[h.form], 1.0e6)
 	if h.pid == "faen":
 		h.ranged = h.form == 0
+	if h.pid == "iskra":
+		h.ranged = h.form == 1   # v1.5: long-range bolts only from the wall
 
 # ================================================================== hits
 ## Extra damage multiplier on an ability hit (Kestrel: Far Sight).
@@ -312,6 +316,15 @@ static func attack_bonus(h, t) -> float:
 				h.add_buff("Loaded Round", {}, 0.01)
 				g.fx.impact(t.flat_pos() + Vector3(0, 1.3, 0), Color(1.0, 0.6, 0.25), 1.6)
 				Global.sound("gun", t.flat_pos(), 0.0, 0.05)
+		"iskra":
+			# v1.5 Swoop: the first attack after leaving a wall
+			if g.time < float(h.kit.get("swoop_t", -1.0)):
+				h.kit["swoop_t"] = -1.0
+				extra += 40.0 + 8.0 * h.level + 0.5 * h.get_ad()
+				if not t.structure:
+					t.apply_slow(0.3, 1.5)
+				g.fx.swoosh(t.flat_pos() + Vector3(0, 1.0, 0), h.facing, 2.2, Color(1.0, 0.75, 0.35), 300.0, 0.16, 0.0, 0.3)
+				g.fx.impact(t.flat_pos() + Vector3(0, 1.3, 0), Color(1.0, 0.8, 0.4), 1.5)
 		"selka":
 			# v1.5: the attack pops the bonus once, but the mark stays for Eclipse Rush to use,
 			# so marks from Moon Veil and Lunar Step (where you are already attacking) still refresh it
@@ -350,6 +363,10 @@ static func on_cast(h, slot: int) -> void:
 		"kaelen":
 			if slot == 0:
 				h.kit["vault"] = true
+		"iskra":
+			# v1.5: the ultimate (and Wall Drop, via its dash) puts him back on the ground
+			if slot == 3 and h.kit.has("perch"):
+				_end_perch(h)
 
 # ================================================================== per-frame upkeep
 static func tick(h, delta: float) -> void:
@@ -362,6 +379,8 @@ static func tick(h, delta: float) -> void:
 			h.recast_t[s] -= delta
 			if h.recast_t[s] <= 0.0:
 				h.end_recast(s)
+	if h.pid == "iskra":
+		_perch_tick(h, delta)
 	if h.dead:
 		h.kit["carry"].clear()
 		return
@@ -492,6 +511,11 @@ static func _flurry(h, a: Dictionary, rank: int, victim, col: Color) -> void:
 			h.face(victim.flat_pos() - h.flat_pos())
 			h.play_pose("swing2", 0.2)
 			Abilities.hit(h, a, rank, victim, 1.0 / n)
+			if a.get("aerial", false):
+				# v1.5 Iskra: each strike swoops down from the air with a trail of feathers
+				h.kit["lift"] = 2.6
+				g.fx.swoosh(victim.flat_pos() + Vector3(0, 1.6, 0), (victim.flat_pos() - h.flat_pos()).normalized(), 2.6, col, 260.0, 0.2, 35.0, 0.5)
+				g.fx.sparks(h.flat_pos() + Vector3(0, 2.6, 0), col.lightened(0.3), 8, 5.0, 0.4, 0.15, false)
 			g.fx.slash(victim.flat_pos(), col)
 			g.fx.afterimages(h, col, 2, 0.03)
 			Global.sound("slash", victim.flat_pos(), -2.0))
@@ -503,6 +527,11 @@ static func _flurry(h, a: Dictionary, rank: int, victim, col: Color) -> void:
 		h.kit.erase("flurry_t")
 		if is_instance_valid(victim) and not victim.dead:
 			g.fx.x_slash(victim.flat_pos(), col, 3.0)
+			if a.get("aerial", false):
+				h.kit["lift"] = 0.0
+				g.fx.sky_blade(victim.flat_pos(), col)
+				g.fx.shockwave(victim.flat_pos(), 4.0, col, 0.5)
+				g.fx.dust(victim.flat_pos(), 3.0)
 			Abilities.ult_impact(h, victim.flat_pos(), 2.5, col)
 			h.target = victim)
 
@@ -522,6 +551,14 @@ static func bot_ok(h, a: Dictionary, t, d: float) -> bool:
 			return t.kind == "hero" and d <= float(a["range"]) + 2.0
 		"flurry":
 			return t.kind == "hero" and h.edge_dist(t) <= float(a["range"])
+		"bird_dive":
+			return d <= float(a["range"]) + float(a["radius"]) * 0.5
+		"climb":
+			return t.kind == "hero" and d < 11.0 and h.hp_ratio() > 0.35 and find_wall(h, h.flat_pos(), t.flat_pos(), float(a["range"])) != Vector3.INF
+		"wall_flight":
+			return false
+		"wall_drop":
+			return d <= float(a["range"])
 		"transform":
 			return d <= h.get_range() + 3.0
 		"ammo":
@@ -615,3 +652,200 @@ static func _use_ammo(h, t) -> float:
 		if int(am["left"]) <= 0:
 			h.kit["ammo"].erase(aname)
 	return extra
+
+# ------------------------------------------------------------------ v1.5: Iskra (Wallwing) - ground form and wall form
+const PERCH_TIME := 8.0
+
+## The free spot next to a wall: first looks along the line from `from` toward `aim` (up to `rng` m),
+## then around `aim`. Returns Vector3.INF when there is no wall.
+static func find_wall(h, from: Vector3, aim: Vector3, rng: float) -> Vector3:
+	var g = h.game
+	var to := aim - from
+	to.y = 0.0
+	var dir: Vector3 = to.normalized() if to.length() > 0.1 else h.facing
+	var last := from
+	var d := 0.5
+	while d <= rng + 1.0:
+		var p: Vector3 = from + dir * d
+		if g.nav.is_solid(p):
+			return last if last.distance_to(from) > 0.6 or d < 1.6 else last
+		last = p
+		d += 0.5
+	# nothing on the line: look for a wall around the aim point
+	var c: Vector3 = from + dir * minf(to.length(), rng)
+	for r in [1.0, 2.0, 3.0]:
+		for k in 12:
+			var od := Vector3(cos(k * TAU / 12.0), 0, sin(k * TAU / 12.0))
+			var p2: Vector3 = c + od * r
+			if g.nav.is_solid(p2) and not g.nav.is_solid(p2 - od * 1.2):
+				var spot: Vector3 = p2 - od * 1.2
+				if spot.distance_to(from) <= rng + 1.0:
+					return spot
+	return Vector3.INF
+
+static func _iskra_cast(h, a: Dictionary, rank: int, origin: Vector3, point: Vector3, dir: Vector3, aim: Vector3, col: Color) -> bool:
+	var g = h.game
+	match str(a["type"]):
+		"bird_dive":
+			# a spirit hawk folds its wings and smashes into the ground
+			var from: Vector3 = origin + Vector3(0, 6.0, 0) - dir * 2.0
+			g.fx.swoosh(point + Vector3(0, 2.5, 0), dir, 2.0, col, 200.0, 0.25, 70.0, 0.5)
+			g.fx.sparks(from, col.lightened(0.3), 10, 4.0, 0.3, 0.2, false)
+			g.fx.ring(point, float(a["radius"]), col.darkened(0.2), float(a.get("delay", 0.25)) + 0.05)
+			Abilities.aoe(h, a, rank, point, col)
+			g.schedule(float(a.get("delay", 0.25)), func():
+				g.fx.sky_blade(point, col, 0.1)
+				g.fx.shockwave(point, float(a["radius"]), col, 0.4)
+				g.fx.dust(point, float(a["radius"]) * 0.8)
+				g.fx.sparks(point + Vector3(0, 0.6, 0), col.lightened(0.3), 14, 6.0, 0.4, 0.2, false))
+		"climb":
+			var spot := find_wall(h, origin, aim, float(a["range"]))
+			if spot == Vector3.INF:
+				if h.is_player and g.hud != null:
+					g.hud.announce("No wall there - aim at rocks, a jungle wall or the map edge", Color(1, 0.8, 0.5), 1.2)
+				return false
+			h.kit["perch_on_land"] = true
+			h.start_dash(spot, 28.0, 2.6, null, 0.0, false, null)
+			g.fx.dust(origin, 1.2)
+			Global.sound("dash", origin)
+		"wall_flight":
+			var spot2 := find_wall(h, origin, aim, float(a["range"]))
+			if spot2 == Vector3.INF or spot2.distance_to(origin) < 3.0:
+				if h.is_player and g.hud != null:
+					g.hud.announce("No other wall there", Color(1, 0.8, 0.5), 1.0)
+				return false
+			h.kit["perch_on_land"] = true
+			h.kit["flying"] = true
+			h.kit["fly_atk_t"] = 0.15
+			h.start_dash(spot2, float(a.get("speed", 11.0)), 0.0, null, 0.0, false, null)
+			g.fx.sparks(origin + Vector3(0, 2.4, 0), col, 12, 4.0, 0.4, 0.2, false)
+			Global.sound("dash", origin)
+		"wall_drop":
+			# drop onto an enemy near where you aim, or onto the spot itself
+			var rng := float(a["range"])
+			var victim = g.pick_enemy_near(aim, h.team, 1.6 if h.is_player else 4.0, false, h, rng)
+			var dest: Vector3
+			if victim != null:
+				var away: Vector3 = origin - victim.flat_pos()
+				away.y = 0.0
+				dest = victim.flat_pos() + (away.normalized() * (victim.radius + 0.6) if away.length() > 0.1 else Vector3.ZERO)
+			else:
+				dest = point
+			dest = g.nav.nearest_free(dest)
+			if h.kit.has("perch"):
+				_end_perch(h)
+			var wr: WeakRef = weakref(h)
+			h.start_dash(dest, 30.0, 2.4, null, 0.0, false, func():
+				var hh = wr.get_ref()
+				if hh == null or hh.dead:
+					return
+				var lp: Vector3 = hh.flat_pos()
+				for e in g.enemies_in_radius(lp, float(a["radius"]), hh.team):
+					Abilities.hit(hh, a, rank, e)
+				g.fx.shockwave(lp, float(a["radius"]), col, 0.4)
+				g.fx.dust(lp, 2.0)
+				g.fx.sky_blade(lp, col, 0.08)
+				Global.sound("hit_heavy", lp))
+			g.fx.sparks(origin + Vector3(0, 2.6, 0), col, 12, 4.0, 0.4, 0.2, false)
+			Global.sound("dash", origin)
+	return true
+
+## Clings to the wall next to him (wall form). `dir` points at the wall.
+static func try_perch(h, dir: Vector3) -> void:
+	var g = h.game
+	if h.dead or h.stun_t > 0.0 or h.knock_t > 0.0:
+		return
+	var p: Vector3 = h.flat_pos()
+	dir.y = 0.0
+	if dir.length() < 0.1:
+		dir = h.facing
+	dir = dir.normalized()
+	var wall := Vector3.ZERO
+	for ang in [0.0, 0.6, -0.6, 1.2, -1.2, 1.57, -1.57, 2.2, -2.2, PI]:
+		var pd: Vector3 = dir.rotated(Vector3.UP, ang)
+		for dist in [1.0, 1.6, 2.3]:
+			if g.nav.is_solid(p + pd * dist):
+				wall = pd
+				break
+		if wall != Vector3.ZERO:
+			break
+	if wall == Vector3.ZERO:
+		return
+	h.kit["perch"] = {"wall": wall, "pos": p, "idle": 0.0}
+	h.add_buff("Perched", {"as": 0.15}, 1.0e6)
+	h.form = 1
+	_apply_stance(h)
+	h.clear_path()
+	h.face(-wall)
+	var col: Color = h.fx_col()
+	g.fx.dust(p + wall * 1.3, 1.0, Color(0.55, 0.5, 0.45), 10)
+	g.fx.sparks(p + wall * 1.0 + Vector3(0, 2.2, 0), col, 12, 4.0, 0.4, 0.2, false)
+	g.fx.ring(p, 1.3, col, 0.4)
+	Global.sound("blink", p, -4.0)
+	if h.is_player and g.hud != null:
+		g.hud.announce("On the Wall", col.lightened(0.3), 0.7)
+
+## Back to the ground form; the next attack within 3 s Swoops.
+static func _end_perch(h) -> void:
+	var g = h.game
+	h.kit.erase("perch")
+	h.add_buff("Perched", {}, 0.01)
+	h.form = 0
+	_apply_stance(h)
+	if h.recast_left.size() > 0:
+		for s in 4:
+			if h.recast_left[s] > 0:
+				h.end_recast(s)
+	if not h.dead:
+		h.kit["swoop_t"] = g.time + 3.0
+		g.fx.sparks(h.flat_pos() + Vector3(0, 2.0, 0), h.fx_col(), 10, 4.0, 0.4, 0.2, false)
+
+## Wall upkeep: leaving the wall, shooting while flying between walls, falling when hit by crowd control,
+## and lifting the model up the wall (the health bar goes up with it).
+static func _perch_tick(h, delta: float) -> void:
+	var g = h.game
+	var cc: bool = h.stun_t > 0.0 or h.knock_t > 0.0 or h.root_t > 0.0 or h.silence_t > 0.0 or h.taunt_t > 0.0
+	if h.kit.has("flying"):
+		if not h.dashing:
+			h.kit.erase("flying")
+		elif cc or h.dead:
+			# hit out of the sky: fall to the ground, stunned for a moment
+			h.kit.erase("flying")
+			h.kit.erase("perch_on_land")
+			h.end_dash()
+			if h.kit.has("perch"):
+				_end_perch(h)
+			if not h.dead:
+				h.apply_stun(0.6)
+				g.fx.dust(h.flat_pos(), 1.6)
+				g.fx.shockwave(h.flat_pos(), 1.5, Color(0.7, 0.65, 0.6), 0.3)
+				Global.sound("hit_heavy", h.flat_pos())
+				if h.is_player and g.hud != null:
+					g.hud.announce("Knocked out of the sky!", Color(1, 0.5, 0.4), 1.0)
+		else:
+			# shoot the nearest enemy on the way
+			h.kit["fly_atk_t"] = float(h.kit["fly_atk_t"]) - delta
+			if float(h.kit["fly_atk_t"]) <= 0.0:
+				var t = h.target
+				if t == null or not is_instance_valid(t) or t.dead or t.untargetable or h.edge_dist(t) > h.get_range():
+					t = g.auto_target(h, h.get_range(), h.flat_pos())
+				if t != null:
+					h.perform_attack(t)
+					h.kit["fly_atk_t"] = 1.0 / h.get_as()
+				else:
+					h.kit["fly_atk_t"] = 0.1
+	if h.kit.has("perch") and not h.kit.has("flying"):
+		# He stays on the wall: only Wall Drop (3), the ultimate (4), death or being moved away
+		# (a recall home, a knockback) take him down. Bots also drop when they walk somewhere,
+		# or after 4 s with nothing in reach, so they never get stuck up there.
+		var pc: Dictionary = h.kit["perch"]
+		var bot: bool = h.controller != null or not h.is_player
+		if bot:
+			pc["idle"] = 0.0 if g.nearest_enemy(h.flat_pos(), h.team, h.get_range() + 1.0, false) != null else float(pc.get("idle", 0.0)) + delta
+		var moved: bool = h.flat_pos().distance_to(pc.get("pos", h.flat_pos())) > 2.5
+		if h.dead or moved or (h.dashing and not h.kit.has("perch_on_land")) or (bot and (h.has_path() or float(pc["idle"]) > 4.0)):
+			_end_perch(h)
+	var up: bool = h.kit.has("perch") or h.kit.has("flurry_t")
+	var lift: float = move_toward(float(h.kit.get("lift", 0.0)), 2.6 if up else 0.0, delta * (9.0 if up else 6.0))
+	h.kit["lift"] = lift
+	h.bar_height = 4.7 + lift

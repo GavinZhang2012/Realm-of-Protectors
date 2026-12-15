@@ -8,6 +8,12 @@ const SPELLS := {
 	"heal": {"name": "Heal", "cd": 40.0, "desc": "Restore health and gain a burst of speed."},
 	"smite": {"name": "Smite", "cd": 40.0, "desc": "Deal true damage to a monster or minion near the cursor."},
 	"teleport": {"name": "Teleport", "cd": 75.0, "desc": "Vanguards only. Channel for 3.5 seconds, then teleport to the allied tower, minion or Protector nearest the cursor (works on the minimap too). Crowd control interrupts it."},
+	# v1.5 loadout spells
+	"barrier": {"name": "Barrier", "cd": 60.0, "desc": "Gain a shield for 2.5 seconds that grows with your level."},
+	"purify": {"name": "Purify", "cd": 75.0, "desc": "Works even while stunned: removes every crowd control on you and makes you immune to it for 1 second."},
+	"sprint": {"name": "Sprint", "cd": 70.0, "desc": "Removes slows and makes you much faster for 4 seconds."},
+	"scorch": {"name": "Scorch", "cd": 70.0, "desc": "Set the enemy Protector nearest the cursor on fire: true damage over 5 seconds (grows with your level)."},
+	"frostbite": {"name": "Frostbite", "cd": 75.0, "desc": "Chill the enemy Protector nearest the cursor: slowed by 50% for 2.5 seconds and deals 30% less damage."},
 }
 const TELEPORT_CHANNEL := 3.5
 
@@ -79,6 +85,9 @@ var acquire_t: float = 0.0
 var streak: int = 0              # kills since last death (raises this Protector's bounty)
 var multi_n: int = 0             # v1.5: kills in the current multi-kill (each within 10 s of the last)
 var multi_t: float = -100.0
+var best_multi: int = 0          # v1.5 records: best multi-kill and streak this match, first blood
+var best_streak: int = 0
+var got_first_blood := false
 var total_gold: float = 0.0      # all gold earned (for comeback maths)
 var damage_log: Dictionary = {}   # enemy hero -> last time they hit us
 var base_stats: Dictionary
@@ -113,6 +122,8 @@ var home: Vector3
 var fountain: Vector3
 
 func init_hero(g, t: int, protector_id: String, assigned_lane: String, skin_id := "", as_role := "") -> void:
+	if Global.sfx:
+		Global.sfx.ensure_hero(protector_id)   # v1.5: their own attack + ability sounds
 	setup(g, t)
 	kind = "hero"
 	pid = protector_id
@@ -382,8 +393,10 @@ func items_value() -> int:
 	return v
 
 ## This Protector's recommended 6-item build.
+var custom_build: Array = []   # v1.5: your loadout's build (set by the game for the player)
+
 func build() -> Array:
-	return Items.build_for(pid, role)
+	return custom_build if not custom_build.is_empty() else Items.build_for(pid, role)
 
 ## HoK quick buy: the next thing to buy for the build - the whole item if you can afford it,
 ## otherwise its next missing component. Basic boots are picked up right after the first purchase.
@@ -469,7 +482,15 @@ func attack_bonus(t) -> float:
 func take_damage(amount: float, dtype: String, source, show_number := true) -> float:
 	if pid == "thorne" and source != null and is_instance_valid(source) and source.kind == "monster":
 		amount *= 0.9
+	_in_damage = true
 	var got := _take_damage_inner(amount, dtype, source, show_number)
+	_in_damage = false
+	if is_player and got > 0.0 and source != null and is_instance_valid(source):
+		_log_recap(source, dtype, got)
+	if _recap_pending:
+		_recap_pending = false
+		recap = _build_recap(_recap_killer)   # after logging, so the killing blow is in it
+		_recap_killer = null
 	# Brakka: Bedrock
 	if pid == "brakka" and not dead and p_t <= 0.0 and hp < max_hp * 0.35:
 		p_t = 30.0
@@ -479,6 +500,52 @@ func take_damage(amount: float, dtype: String, source, show_number := true) -> f
 		Global.sound("shield", flat_pos(), 0.0, 0.0)
 	_item_on_hurt()
 	return got
+
+## v1.5 death recap: who hurt you in the last 15 seconds, by damage type.
+var recap_log: Array = []     # [time, name, pid, team, dtype, amount]
+var recap: Dictionary = {}
+var _in_damage := false
+var _recap_pending := false
+var _recap_killer = null
+
+func _log_recap(src, dtype: String, amt: float) -> void:
+	var nm: String = str(src.display_name) if str(src.display_name) != "" else str(src.kind).capitalize()
+	if src.kind == "minion":
+		nm = "Minions"
+	elif src.kind == "tower":
+		nm = "Tower"
+	var spid: String = str(src.pid) if src.kind == "hero" else ""
+	recap_log.append([game.time, nm, spid, int(src.team), dtype, amt])
+	while not recap_log.is_empty() and game.time - float(recap_log[0][0]) > 15.0:
+		recap_log.pop_front()
+
+func _build_recap(killer) -> Dictionary:
+	var by: Dictionary = {}
+	var total := 0.0
+	for e in recap_log:
+		if game.time - float(e[0]) > 15.0:
+			continue
+		if not by.has(e[1]):
+			by[e[1]] = {"name": e[1], "pid": e[2], "team": e[3], "phys": 0.0, "magic": 0.0, "true": 0.0, "total": 0.0}
+		var k: String = e[4] if e[4] in ["phys", "magic", "true"] else "true"
+		by[e[1]][k] += float(e[5])
+		by[e[1]]["total"] += float(e[5])
+		total += float(e[5])
+	var rows: Array = by.values()
+	rows.sort_custom(func(a, b): return a["total"] > b["total"])
+	recap_log.clear()
+	var kn := "the enemy"
+	if killer != null and is_instance_valid(killer):
+		kn = "Minions" if killer.kind == "minion" else ("a Tower" if killer.kind == "tower" else str(killer.display_name))
+	return {"killer": kn, "rows": rows.slice(0, 5), "total": total}
+
+## v1.5 Iskra (Wallwing): Wall Climb and Wall Flight cling to the wall when they land.
+func end_dash() -> void:
+	var d: Vector3 = facing
+	super.end_dash()
+	if pid == "iskra" and kit.has("perch_on_land"):
+		kit.erase("perch_on_land")
+		Kits.try_perch(self, d)
 
 func _take_damage_inner(amount: float, dtype: String, source, show_number: bool) -> float:
 	if amount > 0.0 and not invulnerable:
@@ -697,6 +764,12 @@ func die(killer) -> void:
 	if _try_rebirth():
 		return
 	dead = true
+	if is_player:
+		if _in_damage:
+			_recap_pending = true
+			_recap_killer = killer
+		else:
+			recap = _build_recap(killer)
 	target = null
 	attack_move = false
 	dashing = false
@@ -767,6 +840,9 @@ func cmd_move(p: Vector3) -> void:
 ## v1.0: the player's clicks go where they asked. If the only dry path is a long detour over a
 ## bridge (more than 1.6x the straight line), walk straight through the river instead.
 func set_destination(dest: Vector3) -> void:
+	if _wall_locked():
+		clear_path()
+		return
 	super.set_destination(dest)
 	if not is_player or controller != null or path.size() < 2:   # humans only, not the autotest autopilot
 		return
@@ -930,9 +1006,11 @@ func ability_cooldown(slot: int, rank: int) -> float:
 	return base * (1.0 - get_cdr()) * (0.55 if slot == 3 else 0.8)
 
 func cmd_spell(i: int, aim: Vector3) -> bool:
-	if dead or not can_act() or spell_cd[i] > 0.0:
+	if dead or spell_cd[i] > 0.0:
 		return false
 	var sp: String = spells[i]
+	if not can_act() and sp != "purify":   # v1.5: Purify works while stunned
+		return false
 	var p := flat_pos()
 	match sp:
 		"flash":
@@ -954,6 +1032,49 @@ func cmd_spell(i: int, aim: Vector3) -> bool:
 			game.fx.ring(p, 2.0, Color(0.4, 1.0, 0.5), 0.6)
 			game.fx.aura(self, Color(0.4, 1.0, 0.5), 1.5)
 			Global.sound("shield", p)
+		"barrier":
+			add_shield(100.0 + 24.0 * level, 2.5)
+			game.fx.ring(p, 2.2, Color(1.0, 0.9, 0.5), 0.6)
+			game.fx.aura(self, Color(1.0, 0.85, 0.45), 2.5)
+			Global.sound("shield", p)
+		"purify":
+			cleanse(true)
+			knock_t = 0.0
+			taunt_t = 0.0
+			cc_shield_t = maxf(cc_shield_t, 1.0)
+			game.fx.burst(p + Vector3(0, 1.2, 0), Color(0.7, 0.95, 1.0), 1.6)
+			game.fx.aura(self, Color(0.7, 0.95, 1.0), 1.0)
+			Global.sound("shield", p)
+		"sprint":
+			cleanse()
+			add_buff("Sprint", {"ms": 3.5}, 4.0)
+			game.fx.ring(p, 1.8, Color(0.6, 1.0, 0.85), 0.5)
+			game.fx.aura(self, Color(0.6, 1.0, 0.85), 4.0)
+			Global.sound("blink", p)
+		"scorch", "frostbite":
+			var foe = _spell_target(aim)
+			if foe == null:
+				if is_player:
+					game.hud.announce("%s needs an enemy Protector near the cursor" % SPELLS[sp]["name"], Color(1, 0.7, 0.4), 1.4)
+					Global.sound("error", null, -6.0, 0.0, 250)
+				return false
+			if sp == "scorch":
+				var me := self
+				var per: float = (60.0 + 22.0 * level) / 5.0
+				game.fx.beam(p + Vector3(0, 1.5, 0), foe.flat_pos() + Vector3(0, 1.2, 0), Color(1.0, 0.5, 0.2))
+				game.fx.aura(foe, Color(1.0, 0.45, 0.15), 5.0)
+				for k in 5:
+					game.schedule(1.0 * (k + 1), func():
+						if is_instance_valid(foe) and not foe.dead and is_instance_valid(me):
+							foe.take_damage(per, "true", me, k == 4)
+							game.fx.impact(foe.flat_pos() + Vector3(0, 1.4, 0), Color(1.0, 0.5, 0.2), 0.8))
+				Global.sound("hit", p)
+			else:
+				foe.apply_slow(0.5, 2.5)
+				foe.add_buff("Frostbite", {"dmg_out": -0.3}, 2.5)
+				game.fx.beam(p + Vector3(0, 1.5, 0), foe.flat_pos() + Vector3(0, 1.2, 0), Color(0.6, 0.85, 1.0))
+				game.fx.aura(foe, Color(0.6, 0.85, 1.0), 2.5)
+				Global.sound("hit", p)
 		"smite":
 			var best = null
 			var bd := 7.0
@@ -995,6 +1116,24 @@ func cmd_spell(i: int, aim: Vector3) -> bool:
 	cancel_recall()
 	spell_cd[i] = SPELLS[sp]["cd"]
 	return true
+
+## v1.5: the enemy Protector nearest the cursor in range (Scorch, Frostbite).
+func _spell_target(aim: Vector3):
+	var best = null
+	var bd := 99.0
+	for h in game.units:
+		if h.kind != "hero" or h.dead or h.team == team or not h.visible:
+			continue
+		var d: float = h.flat_pos().distance_to(aim)
+		if dist_to(h) <= 8.0 + h.radius and d < 6.0 and d < bd:
+			bd = d
+			best = h
+	if best == null:
+		for h in game.units:
+			if h.kind == "hero" and not h.dead and h.team != team and dist_to(h) <= 8.0 + h.radius and h.visible:
+				if best == null or dist_to(h) < dist_to(best):
+					best = h
+	return best
 
 ## Best allied unit to Teleport to near a point (towers, minions, Protectors; not yourself).
 func teleport_target_near(aim: Vector3, r := 9.0):
@@ -1139,14 +1278,9 @@ func update(delta: float) -> void:
 		if not step_path(delta):
 			attack_move = false
 		return
-	if not step_path(delta) and controller == null and not guided:
-		# idle (human player only): auto-lock onto an enemy that walks into attack range
-		acquire_t -= delta
-		if acquire_t <= 0.0:
-			acquire_t = 0.2
-			var e = game.auto_target(self, get_range() + 1.0, flat_pos())
-			if e != null:
-				target = e
+	# v1.5: the player no longer auto-attacks just because an enemy is near (user request).
+	# They attack only when they click an enemy, attack-move, or left-click near one.
+	step_path(delta)
 
 # ------------------------------------------------------------------ skins and animation (v1.2)
 var skin: Dictionary = {}       # entry from Skins.LIST, or {} for the default look
@@ -1294,6 +1428,21 @@ static func _ease3(a: Vector3, b: Vector3, t: float) -> Vector3:
 
 func _animate(delta: float) -> void:
 	super._animate(delta)
+	if is_player:
+		_update_attack_ring(delta)
+	if kit.has("lift") and float(kit["lift"]) > 0.0 and model != null:
+		model.position.y += float(kit["lift"])   # v1.5 Iskra: perched up on the wall
+		if kit.has("perch"):
+			# sit ON the wall face, not beside it
+			var wd: Vector3 = kit["perch"]["wall"]
+			var k: float = float(kit["lift"]) / 2.6
+			model.position.x = wd.x * 0.4 * k
+			model.position.z = wd.z * 0.4 * k
+		model.rotation.x = lerpf(model.rotation.x, 0.18, 0.2)
+	if pid == "iskra" and model != null and not kit.has("perch") and absf(model.position.x) + absf(model.position.z) > 0.01 and anim_t <= 0.0:
+		# back off the wall face once he is down
+		model.position.x = lerpf(model.position.x, 0.0, 0.3)
+		model.position.z = lerpf(model.position.z, 0.0, 0.3)
 	if parts.is_empty() or not visible:
 		return
 	var spd := Vector2(vel.x, vel.z).length()
@@ -1406,7 +1555,8 @@ func _animate(delta: float) -> void:
 	if parts.has("Spin"):
 		spin_t += delta
 		var sp: Node3D = parts["Spin"]
-		match str(model.get_meta("extra", "")):
+		var sp_mode := "wings" if str(pdata.get("look", "")) == "wallwing" else str(model.get_meta("extra", ""))
+		match sp_mode:
 			"wings":
 				sp.rotation.x = sin(spin_t * 2.6) * 0.1
 				sp.scale = Vector3(1.0 + sin(spin_t * 2.6) * 0.08, 1, 1)
@@ -1571,3 +1721,60 @@ func _try_rebirth() -> bool:
 		me.game.fx.blast(me.flat_pos(), 4.0, Color(1.0, 0.55, 0.2))
 		me.game.fx.flare(me.flat_pos() + Vector3(0, 1.5, 0), Color(1.0, 0.6, 0.25), 8.0, 0.4))
 	return true
+
+# ------------------------------------------------------------------ v1.5: your basic attack range
+## A ring on the ground around the player: faint all the time, bright when an enemy is in reach
+## (or while you are attacking). It follows range changes (items, buffs, Iskra on a wall).
+var attack_ring: MeshInstance3D = null
+var _ring_mat: StandardMaterial3D = null
+var _ring_a: float = 0.0
+
+func _update_attack_ring(delta: float) -> void:
+	var want := 0.0
+	var reach := get_range() + radius + 0.5
+	if Global.show_range and not dead:
+		want = 0.3
+		var e = game.nearest_enemy(flat_pos(), team, reach + 2.0, true)
+		if (e != null and e.visible) or (target != null and is_instance_valid(target) and not target.dead):
+			want = 0.7
+	_ring_a = move_toward(_ring_a, want, delta * 3.0)
+	if _ring_a <= 0.01:
+		if attack_ring:
+			attack_ring.visible = false
+		return
+	if attack_ring == null:
+		if Structure._ring_mesh == null:
+			Structure._ring_mesh = Structure._make_ring_mesh()
+		attack_ring = MeshInstance3D.new()
+		attack_ring.mesh = Structure._ring_mesh
+		_ring_mat = StandardMaterial3D.new()
+		_ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_ring_mat.vertex_color_use_as_albedo = true
+		_ring_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		attack_ring.material_override = _ring_mat
+		attack_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(attack_ring)
+	attack_ring.visible = true
+	attack_ring.position = Vector3(0, 0.12 - position.y, 0)   # stays on the ground during leaps
+	attack_ring.scale = Vector3(reach, 1, reach)
+	var c := Color(0.55, 0.95, 0.6)
+	c.a = _ring_a
+	_ring_mat.albedo_color = c
+
+# ------------------------------------------------------------------ v1.5: Iskra stays on the wall
+## A human player on a wall can't walk off it: only Wall Drop (3) or the ultimate (4) take him down.
+var _wall_msg_t: float = -10.0
+
+func _wall_locked() -> bool:
+	if pid != "iskra" or not kit.has("perch") or kit.has("flying") or controller != null or not is_player:
+		return false
+	if is_player and game.hud != null and game.time - _wall_msg_t > 2.0:
+		_wall_msg_t = game.time
+		game.hud.announce("On the wall - press 3 (Wall Drop) or 4 to get down", Color(1.0, 0.8, 0.45), 1.2)
+	return true
+
+func move_dir(dir: Vector3, step: float) -> void:
+	if pid == "iskra" and kit.has("perch") and not kit.has("flying") and controller == null and is_player:
+		return
+	super.move_dir(dir, step)

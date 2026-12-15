@@ -239,6 +239,11 @@ func _process(delta: float) -> void:
 	_music_checks()
 	_fortified_checks()
 	await _announcer_checks()
+	_records_checks()
+	await _loadout_checks()
+	_extras_checks()
+	await _iskra_checks()
+	await _hero_sound_checks()
 	print("[passivetest] done, %d failure(s)" % fails.size())
 	get_tree().quit()
 
@@ -466,10 +471,10 @@ func _spot_near_wall(gap: float) -> Array:
 
 func _v14_checks() -> void:
 	# data: 20 Protectors, 5 per role, difficulty + ratings, the 8 originals are 1-3 stars and the new ones 3-5
-	var data_ok: bool = Protectors.LIST.size() == 20
+	var data_ok: bool = Protectors.LIST.size() == 21   # v1.5: + Iskra (a 6th Stalker)
 	var originals := ["brakka", "kaida", "morwen", "solis", "vex", "thorne", "lyra", "grit"]
 	for role in Global.ROLES:
-		if Protectors.for_role_sorted(role, true).size() != 5:
+		if Protectors.for_role_sorted(role, true).size() != (6 if role == "stalker" else 5):
 			data_ok = false
 	for id in Protectors.LIST:
 		var pd: Dictionary = Protectors.LIST[id]
@@ -782,16 +787,17 @@ func _music_checks() -> void:
 	var menu = Music.load_track("menu")
 	_check(none == null and (not has_file or (menu != null and menu.get_length() > 0.5)) and Global.music != null,
 		"music: the menu track loads when present (%s), a missing track is ignored" % ("found" if has_file else "no file"))
-	# v1.5: the original theme composed in code
-	var t0 := Time.get_ticks_msec()
-	var w := Music.compose()
-	var ms := Time.get_ticks_msec() - t0
-	var loud := 0
-	for i in range(0, w.data.size() - 1, 200):
-		if absi(w.data.decode_s16(i)) > 2000:
-			loud += 1
-	_check(absf(w.get_length() - 48.0) < 0.1 and w.loop_mode == AudioStreamWAV.LOOP_FORWARD and loud > 500,
-		"music: the built-in theme is 48 s, loops and is not silent (composed in %d ms)" % ms)
+	# v1.5: the original themes composed in code (brave menu theme, calm shop theme)
+	for tr in [["menu", 16 * 4 * 60.0 / 72.0], ["training", 16 * 4 * 60.0 / 108.0], ["shop", 48.0]]:
+		var t0 := Time.get_ticks_msec()
+		var w := Music.compose(tr[0])
+		var ms := Time.get_ticks_msec() - t0
+		var loud := 0
+		for i in range(0, w.data.size() - 1, 200):
+			if absi(w.data.decode_s16(i)) > 2000:
+				loud += 1
+		_check(absf(w.get_length() - float(tr[1])) < 0.1 and w.loop_mode == AudioStreamWAV.LOOP_FORWARD and loud > 400,
+			"music: the %s theme is %.1f s, loops and is not silent (composed in %d ms)" % [tr[0], w.get_length(), ms])
 
 ## v1.5: towers are Fortified - Protectors deal 30% damage to them without their own minions nearby.
 func _fortified_checks() -> void:
@@ -839,3 +845,186 @@ func _announcer_checks() -> void:
 	_check(keys[0] == "first_blood" and keys[1] == "double" and keys[2] in ["triple", "ace"] and sounds_ok,
 		"announcer: %s, all fanfares built" % ", ".join(keys))
 	_remove([k] + vs)
+
+## v1.5: the match summary (result screen, history) and honors.
+func _records_checks() -> void:
+	game.winner = game.player.team
+	var m: Dictionary = Records.summarize(game)
+	game.winner = -1
+	var shares_ok := true
+	for r in m["rows"]:
+		if not (r.has("score") and r["score"] >= 1.0 and r.has("dmg") and r.has("gold")):
+			shares_ok = false
+	var line := Protectors.pick_lineup("kaida", "vanguard")
+	var lineup_ok: bool = line.size() == 8 and line[0]["pid"] == "kaida" and line[0]["player"]
+	_check(shares_ok and m["me"].get("player", false) and lineup_ok and Records.HONORS.size() == 20 and Records.mastery_tier("no_such") == 0,
+		"records: match summary with scores for %d players, line-up of 8 picked on the menu, 20 honors" % m["rows"].size())
+
+## v1.5: loadouts - the rules, and every new battle spell does its job.
+func _loadout_checks() -> void:
+	var saved: Dictionary = Global.loadouts.duplicate(true)
+	# rules: Teleport is for Vanguards, Smite for Stalkers (always slot 2), one boots / jungle item
+	var rules_ok: bool = Loadout.spell_block_reason("teleport", "ranger") != "" and Loadout.spell_block_reason("smite", "arcanist") != "" \
+		and Loadout.spell_block_reason("scorch", "ranger") == "" and Loadout.locked_slot("stalker") == 1 \
+		and Loadout.build_problem(["warrior_treads", "arcane_slippers"], ["flash", "heal"]) != "" \
+		and Loadout.build_problem(["bloodfang_talon"], ["flash", "heal"]) != "" \
+		and Loadout.build_problem(["bloodfang_talon", "warrior_treads"], ["flash", "smite"]) == ""
+	Global.loadouts = {"lyra@ranger": {"spells": ["scorch", "teleport"]}, "morwen@arcanist": {"spells": ["barrier", "purify"], "build": ["frost_orb", "grimoire"]}}
+	var bad_falls_back: bool = Loadout.spells_for("lyra", "ranger") == ["flash", "heal"]
+	var custom_ok: bool = Loadout.spells_for("morwen", "arcanist") == ["barrier", "purify"] and Loadout.build_for("morwen", "arcanist") == ["frost_orb", "grimoire"]
+	Global.loadouts = saved
+	var h := _make("morwen", 0, spot)
+	var foe := _make("lyra", 1, spot + Vector3(4, 0, 0))
+	h.custom_build = ["frost_orb", "grimoire"]
+	var build_ok: bool = h.build() == ["frost_orb", "grimoire"]
+	h.spells = ["barrier", "purify"]
+	h.spell_cd = [0.0, 0.0]
+	h.cmd_spell(0, spot)
+	var barrier_ok := h.shield_total() > 100.0
+	h.apply_stun(2.0)
+	var purify_ok: bool = h.cmd_spell(1, spot) and h.stun_t <= 0.0 and h.is_cc_immune()
+	h.spells = ["sprint", "frostbite"]
+	h.spell_cd = [0.0, 0.0]
+	var ms0 := h.get_ms()
+	h.cmd_spell(0, spot)
+	var sprint_ok := h.get_ms() > ms0 + 2.0
+	await _wait(0.4)   # let vision see the new target
+	foe.hp_regen = 0.0
+	h.cmd_spell(1, foe.flat_pos())
+	var frost_ok := foe.slow_amount() >= 0.5 and foe.b("dmg_out") < -0.2
+	h.spells = ["scorch", "flash"]
+	h.spell_cd = [0.0, 0.0]
+	var hp0: float = foe.hp
+	var cast: bool = h.cmd_spell(0, foe.flat_pos())
+	await _wait(5.6)
+	var scorch_ok: bool = cast and hp0 - foe.hp > 50.0
+	_check(rules_ok and bad_falls_back and custom_ok and build_ok, "loadout: spell/build rules, a broken save falls back to the recommended loadout, custom build used")
+	_check(barrier_ok and purify_ok and sprint_ok and frost_ok and scorch_ok,
+		"loadout spells: Barrier %s, Purify (while stunned) %s, Sprint %s, Frostbite %s, Scorch %d dmg" % [barrier_ok, purify_ok, sprint_ok, frost_ok, int(hp0 - foe.hp)])
+	_remove([h, foe])
+
+## v1.5 MOBA extras: signals, death recap, surrender score, ranked stars, daily missions.
+func _extras_checks() -> void:
+	# signals: an allied bot answers an Attack ping and walks over
+	var ally := _make("brakka", game.player.team, spot)
+	var foe := _make("lyra", 1 - game.player.team, spot + Vector3(30, 0, 0))
+	var bot = game.BotAIScript.new(ally, game)
+	var came: bool = bot.answer_call("attack", foe.flat_pos(), foe) and bot.roam_target == foe
+	var n0: int = game.pings.size()
+	game.ping_ready = 0.0
+	game.ping("gather", MapData.DRAKE_POS, game.player)
+	var pinged: bool = game.pings.size() == n0 + 1 and str(game.pings[-1]["text"]).contains("Drake")
+	_check(came and pinged, "signals: Gather ping at the Drake ('%s'), an allied bot answers an Attack ping" % (game.pings[-1]["text"] if pinged else "-"))
+	# death recap
+	var p: Hero = game.player
+	p.recap_log.clear()
+	p._log_recap(foe, "phys", 300.0)
+	p._log_recap(foe, "magic", 100.0)
+	p._log_recap(ally, "true", 50.0)
+	var rc: Dictionary = p._build_recap(foe)
+	_check(rc["killer"] == foe.display_name and int(rc["total"]) == 450 and rc["rows"][0]["name"] == foe.display_name and int(rc["rows"][0]["phys"]) == 300,
+		"death recap: killer, 15 s damage total %d, split by source and type" % int(rc["total"]))
+	_remove([ally, foe])
+	# surrender score
+	var k0: Array = game.team_kills.duplicate()
+	var base: int = game.behind_score(p.team)
+	game.team_kills[1 - p.team] += 6
+	var behind: int = game.behind_score(p.team) - base
+	game.team_kills = k0
+	# ranked stars and missions (in memory only - tests never save)
+	var saved: Dictionary = Records.data.duplicate(true)
+	Records.data["stats"]["rank_stars"] = 4
+	var m := {"win": true, "me": {"mvp": true, "svp": false, "k": 9, "a": 3, "dmg": 16000, "gold": 9000, "cs": 60}, "towers": [3, 0], "team": 0, "ranked": true}
+	var r1: Dictionary = Records._ranked_result(m)
+	m["win"] = false
+	m["me"]["mvp"] = false
+	m["me"]["svp"] = true
+	var r2: Dictionary = Records._ranked_result(m)
+	var rank_ok: bool = r1["after"] == 6 and r1["promo"].begins_with("Promoted") and r2["delta"] == 0 and Records.rank_text(6).begins_with("Silver")
+	Records.data["daily"] = {"date": Time.get_date_string_from_system(), "ids": ["kills8", "dmg15k", "play2"], "prog": {}, "done": []}
+	var done: Array = Records._progress_missions(m)
+	var lst: Array = Records.daily_list()
+	Records.data = saved
+	_check(behind == 6 and rank_ok and done.size() == 2 and lst.size() == 3,
+		"ranked: 4 stars + MVP win = Silver, SVP loss keeps stars; daily missions %d/3 done in one match; surrender score %d" % [done.size(), behind])
+
+## v1.5 Iskra (rework): short-range on the ground; Wall Climb perches (long range, wall skills);
+## Wall Flight is knocked down by a stun; moving off drops to the ground and the next attack Swoops.
+func _iskra_checks() -> void:
+	var wall_p := Vector3.ZERO
+	var stand := Vector3.ZERO
+	for r in range(4, 40, 2):
+		for k in 16:
+			var d := Vector3(cos(k * TAU / 16.0), 0, sin(k * TAU / 16.0))
+			var p: Vector3 = spot + d * float(r)
+			if game.nav.is_solid(p) and not game.nav.is_solid(p - d * 5.0) and not game.nav.is_solid(p - d * 1.5) and wall_p == Vector3.ZERO:
+				wall_p = p
+				stand = p - d * 5.0
+		if wall_p != Vector3.ZERO:
+			break
+	var h := _make("iskra", 0, stand)
+	for s in 4:
+		h.ability_ranks[s] = 1
+	h.mana = h.max_mana
+	var ground_r: float = h.get_range()
+	var ground_ok: bool = ground_r < 4.0 and not h.ranged and h.ability(1)["name"] == "Wall Climb"
+	var climbed: bool = h.cmd_cast(1, wall_p)
+	await _wait(0.8)
+	var perched: bool = climbed and h.kit.has("perch") and h.form == 1 and h.ranged and h.get_range() > ground_r + 6.0 and float(h.kit.get("lift", 0.0)) > 1.5
+	var wall_skills: bool = h.ability(0)["name"] == "Sky Dive" and h.ability(1)["name"] == "Wall Flight" and h.ability(2)["name"] == "Wall Drop"
+	# flying between walls: a stun knocks him down
+	h.kit["perch_on_land"] = true
+	h.kit["flying"] = true
+	h.kit["fly_atk_t"] = 0.1
+	h.start_dash(h.flat_pos() + (stand - wall_p).normalized() * 6.0, 11.0, 0.0, null, 0.0, false, null)
+	await _wait(0.1)
+	h.apply_stun(0.3)
+	await _wait(0.2)
+	var fell: bool = not h.kit.has("flying") and not h.kit.has("perch") and h.form == 0 and not h.dashing
+	await _wait(0.8)
+	# climb again, then walk off: back on the ground with a Swoop ready
+	h.ability_cd[1] = 0.0
+	h.cmd_cast(1, wall_p)
+	await _wait(0.8)
+	var again: bool = h.kit.has("perch")
+	# a human player can't walk off the wall, and a stun doesn't knock him off it either
+	h.is_player = true
+	var p0: Vector3 = h.flat_pos()
+	h.cmd_move(h.flat_pos() + (stand - wall_p).normalized() * 6.0)
+	await _wait(0.4)
+	h.apply_stun(0.2)
+	await _wait(0.4)
+	var stays: bool = h.kit.has("perch") and h.flat_pos().distance_to(p0) < 0.3
+	h.is_player = false
+	# Wall Drop (skill 3) onto an empty spot: back on the ground, Swoop ready
+	h.ability_cd[2] = 0.0
+	var cast_ok: bool = h.cmd_cast(2, h.flat_pos() + (stand - wall_p).normalized() * 6.0)
+	await _wait(0.8)
+	var dropped: bool = cast_ok and stays and not h.kit.has("perch") and h.form == 0 and float(h.kit.get("swoop_t", -1.0)) > game.time
+	var data_ok: bool = Protectors.LIST["iskra"]["role"] == "stalker" and "arcanist" in Protectors.roles_of("iskra") and int(Protectors.LIST["iskra"]["difficulty"]) == 5 and Items.build_for("iskra", "arcanist")[0] == "swiftstrike_greaves" and Guides.LIST.has("iskra") and Icons.has_icon("ab:Wall Flight")
+	_check(wall_p != Vector3.ZERO and ground_ok and perched and wall_skills and fell and again and dropped and data_ok,
+		"Iskra: ground %.1f m -> Wall Climb perches (range %.1f m, wall skills), a stun knocks him out of Wall Flight, he stays up when walking or stunned, Wall Drop takes him down + Swoop; Jungle + Mid, 5 stars (g%s p%s w%s f%s a%s d%s data%s)" % [ground_r, h.get_range() if h.kit.has("perch") else 0.0, ground_ok, perched, wall_skills, fell, again, dropped, data_ok])
+	_remove([h])
+
+## v1.5: every Protector has their own attack + 4 ability sounds, all different from each other.
+func _hero_sound_checks() -> void:
+	Global.sfx.wait_heroes()
+	await get_tree().process_frame
+	var t0 := Time.get_ticks_msec()
+	var seen := {}
+	var ok := true
+	for pid in Protectors.LIST:
+		Global.sfx.ensure_hero(pid)
+		for nm in ["atk_" + pid, "ab_%s_0" % pid, "ab_%s_1" % pid, "ab_%s_2" % pid, "ab_%s_3" % pid]:
+			if not Global.sfx.streams.has(nm):
+				ok = false
+				continue
+			var key: int = hash(Global.sfx.streams[nm].data.slice(0, 4000))
+			if seen.has(key):
+				ok = false
+			seen[key] = true
+	var ms := Time.get_ticks_msec() - t0
+	_check(ok and Sfx.VOICES_BY_HERO.size() == Protectors.LIST.size(), "every Protector has 5 sounds of their own, none shared (%d sounds, built in %d ms)" % [seen.size(), ms])
+	# Lyra v1.5 early buff
+	var ly: Dictionary = Protectors.LIST["lyra"]
+	_check(float(ly["mods"]["ad"]) >= 11.0 and int(ly["abilities"][0]["dmg"][0]) >= 55, "Lyra early-game buff in place")

@@ -26,10 +26,17 @@ var shadows := true
 var quality := 2           # graphics: 0 Low, 1 Medium, 2 High  (--quality=N)
 const QUALITY_NAMES := ["Low (fastest)", "Medium", "High (best looking)"]
 var auto_buy := false      # buy the next recommended item automatically
+var show_range := true     # v1.5: a ring under your Protector showing basic attack range
 var ui_font: Font          # clean UI font (Segoe UI on Windows)
 var title_font: Font       # fantasy serif for titles
 var autotest := false
 var result := {}
+var lineup: Array = []          # v1.5: both teams picked on the menu (see Protectors.pick_lineup)
+var menu_goto := ""             # v1.5: what the menu opens after a match ("replay", "history")
+var ranked := false            # v1.5: Ranked match (stars, difficulty from your rank)
+var end_at := 0.0
+var endshot := ""
+var record_test := false
 var shot_path := ""        # --shot=<file.png>: save a screenshot after shot_time game-seconds, then quit
 var shot_time := 40.0
 var shot_at := Vector3.ZERO       # --shot-at=x,z: start the player there (for screenshots)
@@ -62,16 +69,18 @@ const ACTION_NAMES := {
 	"move_left": "Move left (WASD mode)", "move_right": "Move right (WASD mode)",
 	"attack_move": "Attack-move", "stop": "Stop", "recall": "Recall", "shop": "Shop",
 	"buy": "Buy next item", "cam_lock": "Camera lock", "center": "Centre camera (hold)",
+	"ping": "Signal (attack / gather / defend at the cursor)", "ping_retreat": "Signal: Retreat!",
 }
 const ACTION_ORDER := ["ability1", "ability2", "ability3", "ability4", "spell1", "spell2",
-	"move_up", "move_left", "move_down", "move_right", "attack_move", "stop", "recall", "shop", "buy", "cam_lock", "center"]
+	"move_up", "move_left", "move_down", "move_right", "attack_move", "stop", "recall", "shop", "buy", "cam_lock", "center", "ping", "ping_retreat"]
 
 ## The default keys for a movement mode + ability-key preset, with clashes sorted out.
 static func default_binds(mm: int, kp: int) -> Dictionary:
 	var ab: Array = [[KEY_1, KEY_2, KEY_3, KEY_4], [KEY_Q, KEY_W, KEY_E, KEY_R], [KEY_Z, KEY_X, KEY_C, KEY_V]][kp]
 	var d := {"spell1": KEY_D, "spell2": KEY_F, "attack_move": KEY_A, "stop": KEY_S,
 		"move_up": KEY_W, "move_left": KEY_A, "move_down": KEY_S, "move_right": KEY_D,
-		"recall": KEY_B, "shop": KEY_P, "buy": KEY_5, "cam_lock": KEY_Y, "center": KEY_SPACE}
+		"recall": KEY_B, "shop": KEY_P, "buy": KEY_5, "cam_lock": KEY_Y, "center": KEY_SPACE,
+		"ping": KEY_G, "ping_retreat": KEY_T}
 	if mm == 1:
 		# W A S D walk, so attack-move and stop move off them (left-click already attack-moves)
 		d["attack_move"] = KEY_NONE
@@ -130,6 +139,7 @@ func save_settings() -> void:
 	for a in binds:
 		c.set_value("binds", a, binds[a])
 	c.set_value("game", "quality", quality)
+	c.set_value("game", "show_range", show_range)
 	c.set_value("game", "volume", sfx.volume if sfx else 0.8)
 	c.set_value("game", "music", music.level if music else 0.6)
 	c.save(SETTINGS_PATH)
@@ -153,6 +163,7 @@ func load_settings() -> void:
 			q_arg = true
 	if not q_arg:
 		set_quality(int(c.get_value("game", "quality", quality)))
+	show_range = bool(c.get_value("game", "show_range", true))
 	if sfx:
 		sfx.volume = float(c.get_value("game", "volume", sfx.volume))
 	if music:
@@ -166,6 +177,7 @@ var admin := false
 var coins: int = 0
 var owned_skins: Array = []
 var equipped_skins: Dictionary = {}   # protector id -> skin id ("" = default look)
+var loadouts: Dictionary = {}       # v1.5: "pid@role" -> {spells, build} (see Loadout)
 var cli_skin := ""
 var effects_lab := false      # admin Effects Lab: Test Mode at max level with no cooldowns
 var last_reward: int = 0              # coins from the last match (shown on the result screen)
@@ -178,6 +190,7 @@ func load_profile() -> void:
 	coins = 0
 	owned_skins = []
 	equipped_skins = {}
+	loadouts = {}
 	if autotest or uitest or passivetest:
 		return
 	var c := ConfigFile.new()
@@ -185,6 +198,7 @@ func load_profile() -> void:
 		coins = int(c.get_value("profile", "coins", 0))
 		owned_skins = c.get_value("profile", "owned", [])
 		equipped_skins = c.get_value("profile", "equipped", {})
+		loadouts = c.get_value("profile", "loadouts", {})
 
 func save_profile() -> void:
 	if autotest or uitest or passivetest:
@@ -193,6 +207,7 @@ func save_profile() -> void:
 	c.set_value("profile", "coins", coins)
 	c.set_value("profile", "owned", owned_skins)
 	c.set_value("profile", "equipped", equipped_skins)
+	c.set_value("profile", "loadouts", loadouts)
 	c.save(profile_path())
 
 func owns_skin(id: String) -> bool:
@@ -268,6 +283,16 @@ func _ready() -> void:
 		if a.begins_with("--shot="):
 			shot_path = a.substr(7)
 			start_now = true
+		if a.begins_with("--end-at="):
+			end_at = float(a.substr(9))      # v1.5 debug: end the match at this time (your team wins)
+		if a.begins_with("--endshot="):
+			endshot = a.substr(10)           # v1.5 debug: screenshot the match report, then quit
+		if a == "--ranked":
+			ranked = true                      # v1.5 debug: play a Ranked match
+		if a == "--replay":
+			menu_goto = "replay"              # v1.5 debug: start a match straight from the menu (loading screen)
+		if a == "--record-test":
+			record_test = true               # v1.5 debug: bot-test matches are recorded (admin file only)
 		if a.begins_with("--shot-time="):
 			shot_time = float(a.substr(12))
 		if a.begins_with("--shot-at="):

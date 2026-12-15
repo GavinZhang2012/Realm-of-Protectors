@@ -199,17 +199,17 @@ const LIST := {
 		"difficulty": 1, "rating": {"damage": 8, "survival": 4, "control": 3, "mobility": 5},
 		"color": Color(0.35, 0.75, 0.7), "accent": Color(0.95, 0.95, 1.0),
 		"lore": "An archer who rides the wind and never misses twice.",
-		"mods": {"ad": 8.0},
+		"mods": {"ad": 11.5, "hp": 45.0, "armor": 2.0, "as": 0.04},   # v1.5: early-game buff (was ad 8), toned down a touch
 		"passive": {"name": "Tailwind", "desc": "Each basic attack gives a Wind stack for 3 seconds (max 4). Each stack gives +0.5 move speed and +5% attack speed."},
 		"abilities": [
 			{"name": "Piercing Arrow", "type": "projectile", "range": 20.0, "speed": 45.0, "width": 1.2, "pierce": true,
-				"dmg": [40, 65, 90, 115], "ad": 0.6, "dtype": "phys",
-				"cd": [7, 6.5, 6, 5.5], "mana": [50, 50, 50, 50],
+				"dmg": [58, 80, 102, 124], "ad": 0.6, "dtype": "phys",
+				"cd": [6, 5.5, 5, 4.5], "mana": [40, 40, 40, 40],
 				"desc": "Fire an arrow that passes through every enemy in a line."},
 			{"name": "Rapid Fire", "type": "buff", "buff": {"as": [0.35, 0.45, 0.55, 0.65]}, "duration": 4.0,
 				"cd": [14, 13, 12, 11], "mana": [40, 40, 40, 40],
 				"desc": "Greatly increase your attack speed."},
-			{"name": "Tumble", "type": "dash", "dist": 6.0, "empower": [30, 50, 70, 90], "empower_ad": 0.4,
+			{"name": "Tumble", "type": "dash", "dist": 6.0, "empower": [44, 60, 76, 92], "empower_ad": 0.4,
 				"cd": [10, 9, 8, 7], "mana": [30, 30, 30, 30],
 				"desc": "Roll a short distance. Your next attack deals bonus damage."},
 			{"name": "Arrow Storm", "type": "aoe_target", "range": 20.0, "radius": 7.0, "ticks": 5, "dot_time": 2.5,
@@ -573,6 +573,46 @@ const LIST := {
 					"desc": "BLADE: pounce on an enemy Protector. Bonus damage from their missing health."}},
 		],
 	},
+	# v1.5: Iskra clings to walls (Perch, in kits.gd). Gold Lane, or jungle as a flex pick.
+	"iskra": {
+		"name": "Iskra", "title": "the Wallwing", "role": "stalker", "light": true, "style": "assassin", "look": "wallwing",
+		"difficulty": 5, "rating": {"damage": 9, "survival": 4, "control": 5, "mobility": 10},
+		"color": Color(0.24, 0.26, 0.34), "accent": Color(1.0, 0.72, 0.3), "fx": Color(1.0, 0.75, 0.35), "roles": ["arcanist"],
+		"lore": "A cliff-dweller who never learned to fear heights. He hunts from the walls.",
+		"mods": {"ad": 9.0},
+		# v1.5 rework: two forms - on the ground (short-range strikes) and on a wall (long-range bolts, new skills)
+		"stances": ["On the Ground", "On the Wall"],
+		"stance_buff": [{"as": 0.12, "lifesteal": 0.12}, {"range": 7.5}],   # ground: quick, self-healing strikes (for clearing camps)
+		"passive": {"name": "Wallwing", "desc": "On the ground Iskra strikes up close. With Wall Climb he climbs onto a wall and STAYS there: his attacks become long-range bolts and every skill changes. The only ways down are Wall Drop (skill 3) or his ultimate (skill 4) - or being knocked out of the sky during Wall Flight. Landing makes his next attack within 3 s a Swoop: +(40 + 8 per level + 50% AD) damage and a 30% slow."},
+		"abilities": [
+			{"name": "Talon Dive", "type": "bird_dive", "range": 5.0, "radius": 2.6, "delay": 0.25,
+				"dmg": [70, 105, 140, 175], "ad": 0.7, "dtype": "phys", "slow": 0.3, "slow_dur": 1.0,
+				"cd": [7, 6.5, 6, 5.5], "mana": [35, 35, 35, 35],
+				"desc": "A spirit hawk smashes down on a spot close to you, damaging and slowing enemies there.",
+				"alt": {"name": "Sky Dive", "type": "bird_dive", "range": 11.0, "radius": 3.2, "delay": 0.3,
+					"dmg": [70, 105, 140, 175], "ad": 0.7, "dtype": "phys", "slow": 0.3, "slow_dur": 1.0,
+					"cd": [7, 6.5, 6, 5.5], "mana": [35, 35, 35, 35],
+					"desc": "From the wall: the spirit hawk dives much further (11 m) on a bigger area."}},
+			{"name": "Wall Climb", "type": "climb", "range": 9.0,
+				"cd": [6, 5.5, 5, 4.5], "mana": [30, 30, 30, 30],
+				"desc": "Climb onto a wall within 9 m (aim at a wall: rocks, jungle walls, the map edge). You stay up there until you use skill 3 or 4: your attacks reach far and your skills change.",
+				"alt": {"name": "Wall Flight", "type": "wall_flight", "range": 14.0, "speed": 11.0,
+					"cd": [6, 5.5, 5, 4.5], "mana": [30, 30, 30, 30],
+					"desc": "Fly to another wall within 14 m, shooting the nearest enemy as you go. A stun, root, knock-up or silence on the way and you fall to the ground (stunned briefly)."}},
+			{"name": "Shadow Talon", "type": "target_dash", "range": 9.0,
+				"dmg": [65, 100, 135, 170], "ad": 0.75, "dtype": "phys",
+				"cd": [8, 7, 6, 5], "mana": [35, 35, 35, 35],
+				"desc": "Leap onto any enemy unit and strike it.",
+				"alt": {"name": "Wall Drop", "type": "wall_drop", "range": 12.0, "radius": 2.4,
+					"dmg": [90, 135, 180, 225], "ad": 0.9, "dtype": "phys", "slow": 0.4, "slow_dur": 1.0,
+					"cd": [8, 7, 6, 5], "mana": [0, 0, 0, 0],
+					"desc": "Get down off the wall: drop onto an enemy within 12 m (aim at them) or onto any spot, with a heavy, slowing hit where you land. Free to cast."}},
+			{"name": "Thousand Talons", "type": "flurry", "range": 9.0, "heroes_only": true, "hits": 7, "interval": 0.2, "aerial": true,
+				"dmg": [220, 330, 440], "ad": 1.1, "dtype": "phys",
+				"cd": [70, 60, 50], "mana": [100, 100, 100],
+				"desc": "Take to the air and strike an enemy Protector 7 times from every side, untargetable, then dive down on them. From a wall you drop to the ground to do it."},
+		],
+	},
 }
 
 ## Protectors that can play `role` (their main role, or a flex role from "roles", v1.5).
@@ -608,4 +648,39 @@ static func for_role_sorted(role: String, main_only := false) -> Array:
 	if main_only:
 		out = out.filter(func(id): return LIST[id]["role"] == role)
 	out.sort_custom(func(a, b): return int(LIST[a].get("difficulty", 1)) < int(LIST[b].get("difficulty", 1)))
+	return out
+
+## v1.5: choose both teams' Protectors for a match (the player's pick plus bots).
+## Done on the menu so the loading screen can show everyone before the map is built.
+## Returns [{team, role, pid, skin, player}] in spawn order (team 0 roles, then team 1).
+static func pick_lineup(player_pid: String, player_role: String, practice := false) -> Array:
+	var out: Array = []
+	for t in [0, 1]:
+		var used: Array = []   # a flex Protector plays only one role per team
+		if t == 0:
+			used.append(player_pid)
+		for role in Global.ROLES:
+			var is_player: bool = t == 0 and role == player_role
+			if practice and not is_player:
+				continue   # Test Mode: only you; the practice node adds the dummies
+			var pid: String
+			var options: Array = for_role(role).duplicate()
+			for u in used:
+				if options.size() > 1 and not is_player:
+					options.erase(u)
+			if is_player:
+				pid = player_pid if LIST.has(player_pid) else options[0]
+			elif role == player_role and options.size() > 1:
+				options.erase(player_pid)
+				pid = options[randi() % options.size()]
+			else:
+				pid = options[randi() % options.size()]
+			# you wear your equipped skin; about 1 in 4 bots wear their hero's skin
+			var sk := ""
+			if is_player:
+				sk = Global.equipped_skin(pid)
+			elif randf() < 0.25 and not Global.passivetest:
+				sk = str(Skins.for_hero(pid).get("id", ""))
+			used.append(pid)
+			out.append({"team": t, "role": role, "pid": pid, "skin": sk, "player": is_player})
 	return out

@@ -34,6 +34,9 @@ const TOWERS_B := [
 const WALLS_B := [
 	[-53, -8, 4, 12], [-40, 20, 10, 4], [-23, -3, 5, 6], [-39, -27, 8, 3.5], [-51, 14, 3.5, 6.5],
 	[8, 53, 12, 4], [-20, 40, 4, 10], [3, 23, 6.5, 5], [27, 39, 3.5, 8], [-14, 51, 6.5, 3.5],
+	# v1.5: more rocks to fight around (and for Iskra to climb)
+	[-30, 5, 4, 4], [-55, -38, 3, 6], [-45, -12, 5, 3],
+	[-5, 30, 4, 4], [40, 55, 6, 3], [12, 45, 3, 5],
 	# base walls (gaps for the three lanes)
 	[-53, 40, 9, 3], [-40, 53, 3, 9],
 ]
@@ -97,6 +100,12 @@ const BRUSH_B := [
 	[10.0, 25.0, 4.0, 4.0],      # at the end of the bottom-side river bridge
 	[-36.0, 8.0, 4.0, 5.0],      # by the Azure Sentinel camp
 	[2.0, 37.0, 5.0, 4.0],       # by the Ember Brute camp
+	# v1.5: more brush
+	[-45.0, -22.0, 4.0, 5.0],    # top jungle, past the Shadow Wolves
+	[20.0, 45.0, 5.0, 4.0],      # bottom jungle, past the Ember Raptors
+	[-28.0, 48.0, 4.0, 4.0],     # bottom jungle, near the base wall
+	[-58.0, 8.0, 4.0, 7.0],      # beside the top lane
+	[-10.0, 58.5, 8.0, 4.0],     # beside the bottom lane
 ]
 
 static func all_brush() -> Array:

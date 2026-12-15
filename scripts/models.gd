@@ -409,6 +409,27 @@ static func _build_rig(pd: Dictionary, team: int, skin: Dictionary) -> Dictionar
 			part(body, box(Vector3(0.62, 0.06, 0.06)), Color(0.25, 0.2, 0.15), Vector3(0, 2.4, 0.22))
 			part(body, sphere(0.31, 14), Color(0.55, 0.35, 0.2), Vector3(0, 2.38, -0.04), Vector3.ZERO, 0.0, Vector3(1.05, 0.7, 1.05))
 			tips["Muzzle"] = ["ArmR", Vector3(0.62, 1.5, 1.4), Vector3(0.62, 1.5, 0.8)]
+		"wallwing":
+			# v1.5 Iskra: hooded huntress with two hand crossbows and bat-like wings (they flap on the Spin pivot)
+			for side in [arm_l, arm_r]:
+				var sx := -1.0 if side == arm_l else 1.0
+				part(side, box(Vector3(0.09, 0.1, 0.75)), WOOD, Vector3(sx * 0.68, 1.06, 0.5))
+				part(side, box(Vector3(0.75, 0.05, 0.07)), acc.darkened(0.15), Vector3(sx * 0.68, 1.1, 0.82), Vector3(0, 0, 0), 0.4 if extra == "" else 2.5)
+				part(side, box(Vector3(0.02, 0.02, 0.5)), Color(0.9, 0.85, 0.75), Vector3(sx * 0.68, 1.14, 0.75), Vector3.ZERO, 1.2)
+			part(body, cyl(0.0, 0.38, 0.62, 12), c.darkened(0.3), Vector3(0, 2.56, -0.06))
+			part(body, box(Vector3(0.44, 0.1, 0.06)), acc, Vector3(0, 2.3, 0.28), Vector3.ZERO, 3.0)
+			part(body, box(Vector3(0.6, 1.1, 0.06)), c.darkened(0.45), Vector3(0, 1.25, -0.46), Vector3(-8, 0, 0))
+			pivots["Spin"] = Vector3(0, 1.95, -0.45)
+			for sx in [-1.0, 1.0]:
+				for k in 3:
+					# swept up and back like a resting bat: a slate membrane panel with a glowing rib on top
+					var ln := 1.15 - k * 0.22
+					var ang := 48.0 + k * 22.0
+					var cx: float = sx * (0.18 + cos(deg_to_rad(ang)) * ln * 0.5)
+					var cy: float = 2.05 + sin(deg_to_rad(ang)) * ln * 0.5 - k * 0.12
+					part(spin, box(Vector3(ln, 0.24, 0.035)), c.lightened(0.12 - k * 0.06), Vector3(cx, cy - 0.1, -0.55 - k * 0.04), Vector3(-18, 0, sx * ang))
+					part(spin, box(Vector3(ln + 0.05, 0.045, 0.05)), acc, Vector3(cx, cy + 0.02, -0.53 - k * 0.04), Vector3(-18, 0, sx * ang), 1.8 if extra == "" else 3.2)
+			tips["Muzzle"] = ["ArmR", Vector3(0.68, 1.1, 0.9), Vector3(0.68, 1.06, 0.4)]
 		"shiftbow":
 			part(arm_l, torus(0.78, 0.86), acc.darkened(0.1), Vector3(-0.72, 1.5, 0.35), Vector3(0, 90, 90), 0.5 if extra == "" else 2.5)
 			part(arm_l, box(Vector3(0.02, 1.5, 0.02)), Color(0.95, 1.0, 0.85), Vector3(-0.72, 1.5, 0.35), Vector3.ZERO, 1.5)
@@ -655,36 +676,82 @@ static func monster(shape: String, c: Color, size: float) -> Node3D:
 	var s := size
 	match shape:
 		"wolf":
-			part(root, capsule(0.35 * s, 1.5 * s), c, Vector3(0, 0.7 * s, 0), Vector3(90, 0, 0))
-			part(root, sphere(0.32 * s, 12), c.lightened(0.1), Vector3(0, 0.95 * s, 0.75 * s))
-			part(root, box(Vector3(0.22, 0.2, 0.35) * s), c.lightened(0.2), Vector3(0, 0.88 * s, 1.05 * s))  # snout
-			part(root, cyl(0.0, 0.1 * s, 0.32 * s, 6), c.darkened(0.2), Vector3(-0.15 * s, 1.27 * s, 0.7 * s))
-			part(root, cyl(0.0, 0.1 * s, 0.32 * s, 6), c.darkened(0.2), Vector3(0.15 * s, 1.27 * s, 0.7 * s))
-			part(root, cyl(0.03 * s, 0.12 * s, 0.7 * s, 6), c.darkened(0.15), Vector3(0, 0.85 * s, -0.85 * s), Vector3(-55, 0, 0))  # tail
-			for x in [-0.25, 0.25]:
-				for z in [-0.45, 0.45]:
-					part(root, cyl(0.08 * s, 0.08 * s, 0.6 * s), c.darkened(0.3), Vector3(x * s, 0.3 * s, z * s))
-			part(root, sphere(0.06 * s, 6), Color(1, 0.9, 0.2), Vector3(-0.12 * s, 1.02 * s, 1.0 * s), Vector3.ZERO, 4.0)
-			part(root, sphere(0.06 * s, 6), Color(1, 0.9, 0.2), Vector3(0.12 * s, 1.02 * s, 1.0 * s), Vector3.ZERO, 4.0)
+			# v1.5 redesign: readable from the game camera - shoulder hump, fur ridge, long snout, bushy tail
+			s *= 1.2
+			var belly := c.lightened(0.35)
+			var dark := c.darkened(0.35)
+			part(root, capsule(0.38 * s, 1.55 * s), c, Vector3(0, 0.78 * s, -0.05 * s), Vector3(90, 0, 0))
+			part(root, sphere(0.5 * s, 12), c.lightened(0.05), Vector3(0, 0.95 * s, 0.4 * s), Vector3.ZERO, 0.0, Vector3(1.0, 0.95, 1.1))   # shoulders
+			part(root, sphere(0.32 * s, 10), belly, Vector3(0, 0.62 * s, 0.25 * s), Vector3.ZERO, 0.0, Vector3(1.1, 0.7, 1.6))           # pale chest/belly
+			for k in 6:
+				part(root, cyl(0.0, 0.09 * s, 0.32 * s, 5), dark, Vector3(0, (1.32 - k * 0.04) * s, (0.55 - k * 0.22) * s), Vector3(-35, 0, 0))   # fur ridge
+			# head
+			part(root, sphere(0.3 * s, 12), c.lightened(0.1), Vector3(0, 1.08 * s, 0.98 * s), Vector3.ZERO, 0.0, Vector3(1.0, 0.9, 1.05))
+			part(root, box(Vector3(0.24, 0.2, 0.42) * s), c.lightened(0.15), Vector3(0, 0.98 * s, 1.32 * s), Vector3(8, 0, 0))   # snout
+			part(root, box(Vector3(0.2, 0.08, 0.36) * s), belly, Vector3(0, 0.86 * s, 1.28 * s), Vector3(14, 0, 0))              # jaw
+			part(root, sphere(0.06 * s, 6), Color(0.08, 0.08, 0.1), Vector3(0, 1.03 * s, 1.54 * s))                               # nose
+			for sx in [-1.0, 1.0]:
+				part(root, cyl(0.0, 0.11 * s, 0.34 * s, 4), dark, Vector3(sx * 0.15 * s, 1.38 * s, 0.9 * s), Vector3(-10, 0, sx * -12))   # ears
+				part(root, sphere(0.055 * s, 6), Color(1, 0.85, 0.2), Vector3(sx * 0.12 * s, 1.14 * s, 1.18 * s), Vector3.ZERO, 5.0)  # eyes
+			# legs with paws
+			for lx in [-0.24, 0.24]:
+				for lz in [-0.5, 0.42]:
+					part(root, cyl(0.07 * s, 0.11 * s, 0.62 * s, 6), dark, Vector3(lx * s, 0.34 * s, lz * s))
+					part(root, box(Vector3(0.14, 0.07, 0.2) * s), dark.darkened(0.2), Vector3(lx * s, 0.04 * s, (lz + 0.05) * s))
+			# bushy tail with a pale tip
+			part(root, capsule(0.14 * s, 0.75 * s), c, Vector3(0, 0.98 * s, -0.98 * s), Vector3(-50, 0, 0))
+			part(root, sphere(0.13 * s, 8), belly, Vector3(0, 1.22 * s, -1.25 * s))
 		"golem":
-			part(root, sphere(0.9 * s, 12), c, Vector3(0, 1.4 * s, 0))
-			part(root, sphere(0.45 * s, 10), c.lightened(0.15), Vector3(0, 2.4 * s, 0.1 * s))
-			part(root, capsule(0.3 * s, 1.4 * s), c.darkened(0.2), Vector3(-1.0 * s, 1.2 * s, 0.2 * s), Vector3(0, 0, 15))
-			part(root, capsule(0.3 * s, 1.4 * s), c.darkened(0.2), Vector3(1.0 * s, 1.2 * s, 0.2 * s), Vector3(0, 0, -15))
-			part(root, capsule(0.3 * s, 0.9 * s), c.darkened(0.3), Vector3(-0.4 * s, 0.4 * s, 0))
-			part(root, capsule(0.3 * s, 0.9 * s), c.darkened(0.3), Vector3(0.4 * s, 0.4 * s, 0))
-			for k in 4:
-				var a := k * 1.6
-				part(root, gem(0.18 * s), c.lightened(0.5), Vector3(cos(a) * 0.7 * s, (1.8 + k * 0.1) * s, sin(a) * 0.5 * s - 0.3 * s), Vector3(20, 0, 20), 2.0, Vector3(1, 1.6, 1))
-			part(root, sphere(0.35 * s, 8), c.lightened(0.5), Vector3(0, 1.5 * s, 0.75 * s), Vector3.ZERO, 3.0)
+			# v1.5 redesign: a hulking pile of boulders with big fists and a glowing core.
+			# Blue ones grow crystals (Azure Sentinel), warm ones have lava cracks and flames (Ember Brute).
+			var icy: bool = c.b > c.r
+			var glow: Color = Color(0.5, 0.85, 1.0) if icy else Color(1.0, 0.55, 0.15)
+			var rock: Color = c.darkened(0.3).lerp(Color(0.42, 0.42, 0.46), 0.75)
+			part(root, sphere(0.95 * s, 10), rock, Vector3(0, 1.45 * s, 0), Vector3(0, 20, 0), 0.0, Vector3(1.15, 0.9, 0.95))           # torso
+			part(root, sphere(0.55 * s, 8), rock.lightened(0.08), Vector3(0, 2.25 * s, -0.15 * s), Vector3.ZERO, 0.0, Vector3(1.6, 0.8, 1.0))  # shoulders
+			part(root, sphere(0.36 * s, 8), rock.lightened(0.12), Vector3(0, 2.5 * s, 0.45 * s), Vector3.ZERO, 0.0, Vector3(1.0, 0.85, 1.0))  # head
+			for sx in [-1.0, 1.0]:
+				part(root, sphere(0.07 * s, 6), glow, Vector3(sx * 0.14 * s, 2.55 * s, 0.76 * s), Vector3.ZERO, 6.0)      # eyes
+				part(root, capsule(0.28 * s, 1.1 * s), rock.darkened(0.1), Vector3(sx * 1.25 * s, 1.75 * s, 0.1 * s), Vector3(20, 0, sx * -25))  # upper arm
+				part(root, sphere(0.45 * s, 8), rock, Vector3(sx * 1.5 * s, 0.85 * s, 0.35 * s), Vector3.ZERO, 0.0, Vector3(1.0, 0.85, 1.1))  # fist
+				part(root, capsule(0.3 * s, 0.8 * s), rock.darkened(0.2), Vector3(sx * 0.5 * s, 0.4 * s, 0))               # legs
+			part(root, sphere(0.32 * s, 8), glow, Vector3(0, 1.55 * s, 0.78 * s), Vector3.ZERO, 4.0)                       # core
+			if icy:
+				for k in 6:
+					var a := -0.9 + k * 0.36
+					part(root, gem(0.2 * s), glow.lightened(0.2), Vector3(sin(a) * 0.75 * s, (2.45 + 0.15 * cos(a * 2.0)) * s, -0.45 * s), Vector3(-25, 0, rad_to_deg(-a) * 0.6), 2.5, Vector3(1, 2.2, 1))
+			else:
+				for k in 5:
+					var a2 := -0.8 + k * 0.4
+					part(root, box(Vector3(0.08, 0.55, 0.05) * s), glow, Vector3(sin(a2) * 0.9 * s, 1.4 * s, cos(a2) * 0.7 * s), Vector3(0, rad_to_deg(a2), 15 - k * 8), 3.5)   # lava cracks
+					part(root, cyl(0.0, 0.14 * s, 0.5 * s, 5), Color(1.0, 0.75, 0.25), Vector3(sin(a2) * 0.55 * s, 2.7 * s, -0.25 * s), Vector3(-15, 0, 0), 4.0)              # flames
 		"raptor":
-			part(root, capsule(0.3 * s, 1.2 * s), c, Vector3(0, 0.9 * s, 0), Vector3(70, 0, 0))
-			part(root, capsule(0.15 * s, 0.7 * s), c, Vector3(0, 1.4 * s, 0.6 * s), Vector3(20, 0, 0))
-			part(root, box(Vector3(0.25, 0.25, 0.5) * s), c.lightened(0.15), Vector3(0, 1.75 * s, 0.85 * s))
-			part(root, cyl(0.08 * s, 0.06 * s, 0.8 * s), c.darkened(0.3), Vector3(-0.2 * s, 0.4 * s, 0))
-			part(root, cyl(0.08 * s, 0.06 * s, 0.8 * s), c.darkened(0.3), Vector3(0.2 * s, 0.4 * s, 0))
-			part(root, box(Vector3(0.6, 0.05, 0.4) * s), Color(1, 0.5, 0.2), Vector3(0, 1.2 * s, -0.3 * s), Vector3(-20, 0, 0), 1.2)
-			part(root, sphere(0.05 * s, 6), Color(1, 0.8, 0.2), Vector3(0.1 * s, 1.82 * s, 1.05 * s), Vector3.ZERO, 4.0)
+			# v1.5 redesign: a proper raptor - level body, long tail, strong legs, jaws and a feather crest
+			s *= 1.25
+			var stripe := c.darkened(0.4)
+			var under := c.lightened(0.35)
+			part(root, capsule(0.3 * s, 1.15 * s), c, Vector3(0, 1.0 * s, 0), Vector3(90, 0, 0))
+			part(root, sphere(0.26 * s, 10), under, Vector3(0, 0.88 * s, 0.15 * s), Vector3.ZERO, 0.0, Vector3(1.0, 0.8, 1.6))
+			part(root, capsule(0.14 * s, 0.75 * s), c, Vector3(0, 1.35 * s, 0.62 * s), Vector3(35, 0, 0))                     # neck
+			part(root, box(Vector3(0.26, 0.24, 0.5) * s), c.lightened(0.1), Vector3(0, 1.7 * s, 0.92 * s))                    # head
+			part(root, box(Vector3(0.22, 0.08, 0.42) * s), under, Vector3(0, 1.55 * s, 0.95 * s), Vector3(12, 0, 0))          # jaw
+			for sx in [-1.0, 1.0]:
+				part(root, sphere(0.05 * s, 6), Color(1, 0.85, 0.2), Vector3(sx * 0.14 * s, 1.76 * s, 1.0 * s), Vector3.ZERO, 5.0)
+				# legs: thigh, shin, foot with a sickle claw
+				part(root, capsule(0.12 * s, 0.55 * s), c.darkened(0.1), Vector3(sx * 0.2 * s, 0.75 * s, -0.05 * s), Vector3(-25, 0, 0))
+				part(root, cyl(0.05 * s, 0.07 * s, 0.5 * s, 6), stripe, Vector3(sx * 0.2 * s, 0.3 * s, -0.12 * s), Vector3(20, 0, 0))
+				part(root, box(Vector3(0.12, 0.05, 0.3) * s), stripe, Vector3(sx * 0.2 * s, 0.03 * s, 0.02 * s))
+				part(root, cyl(0.0, 0.04 * s, 0.16 * s, 4), Color(0.95, 0.9, 0.8), Vector3(sx * 0.2 * s, 0.1 * s, 0.18 * s), Vector3(60, 0, 0))
+				part(root, capsule(0.04 * s, 0.3 * s), c, Vector3(sx * 0.17 * s, 1.05 * s, 0.55 * s), Vector3(60, 0, 0))     # little arms
+			# long tail
+			part(root, capsule(0.18 * s, 0.9 * s), c, Vector3(0, 1.05 * s, -0.85 * s), Vector3(100, 0, 0))
+			part(root, capsule(0.09 * s, 0.8 * s), c, Vector3(0, 1.12 * s, -1.5 * s), Vector3(95, 0, 0))
+			# back stripes and a fan of crest feathers
+			for k in 4:
+				part(root, box(Vector3(0.5, 0.04, 0.08) * s), stripe, Vector3(0, 1.3 * s, (0.3 - k * 0.3) * s), Vector3(0, 0, 0))
+			for k in 5:
+				var a := -0.6 + k * 0.3
+				part(root, cyl(0.0, 0.05 * s, 0.45 * s, 4), Color(1.0, 0.55, 0.2), Vector3(sin(a) * 0.12 * s, 1.95 * s, 0.75 * s), Vector3(-40, 0, rad_to_deg(a) * 0.8), 1.5)
 		"drake":
 			part(root, capsule(0.8 * s, 3.0 * s), c, Vector3(0, 1.4 * s, 0), Vector3(90, 0, 0))
 			part(root, capsule(0.35 * s, 1.4 * s), c, Vector3(0, 2.2 * s, 1.6 * s), Vector3(40, 0, 0))

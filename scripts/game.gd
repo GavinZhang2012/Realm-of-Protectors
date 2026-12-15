@@ -5,7 +5,7 @@ const HUDScript := preload("res://scripts/hud.gd")
 const PlayerInputScript := preload("res://scripts/player_input.gd")
 const BotAIScript := preload("res://scripts/bot_ai.gd")
 const ROLE_LANE := {"vanguard": "top", "arcanist": "mid", "stalker": "jungle", "ranger": "bot"}
-const FIRST_WAVE := 15.0
+const FIRST_WAVE := 5.0   # v1.5: was 15 - the first wave leaves almost right away, so bots walk out with it
 const WAVE_EVERY := 40.0
 
 var units: Array = []
@@ -30,6 +30,7 @@ var next_wave: float = FIRST_WAVE
 var spawn_queue: Array = []
 var game_over: bool = false
 var winner: int = -1
+var team_aces := [0, 0]   # v1.5 records
 var first_blood: bool = false
 var empowered: Dictionary = {}   # "team:lane" -> true once that team broke the lane's base tower
 var lane_cum: Dictionary = {}    # lane -> cumulative lengths along LANES (blue -> red)
@@ -91,6 +92,8 @@ func _ready() -> void:
 		var tst = load("res://scripts/ui_test.gd").new()
 		tst.game = self
 		add_child(tst)
+	# v1.5: the map is built - let the loading screen fill up and fade (the game waits, paused)
+	LoadingScreen.finish.call_deferred(get_tree())
 
 # ================================================================== world building
 var world: WorldBuilder
@@ -166,61 +169,55 @@ func _spawn_camp(camp: Dictionary) -> void:
 		hud.feed("%s has appeared in the river" % ct["name"], Color(0.8, 0.7, 1.0))
 
 func _spawn_heroes() -> void:
-	for t in [0, 1]:
-		var i := 0
-		var used: Array = []   # v1.5: a flex Protector plays only one role per team
-		if t == 0:
-			used.append(Global.player_protector)
-		for role in Global.ROLES:
-			if Global.practice and not (t == 0 and role == Global.player_role):
-				continue   # Test Mode: only you; the practice node adds the dummies
-			var pid: String
-			var options: Array = Protectors.for_role(role).duplicate()
-			for u in used:
-				if options.size() > 1 and not (t == 0 and role == Global.player_role):
-					options.erase(u)
-			if t == 0 and role == Global.player_role:
-				pid = Global.player_protector if Protectors.LIST.has(Global.player_protector) else options[0]
-			elif role == Global.player_role and options.size() > 1:
-				options.erase(Global.player_protector)
-				pid = options[randi() % options.size()]
-			else:
-				pid = options[randi() % options.size()]
-			var h := Hero.new()
-			# v1.2: you wear your equipped skin; about 1 in 4 bots wear their hero's skin
-			var sk := ""
-			if t == 0 and role == Global.player_role:
-				sk = Global.equipped_skin(pid)
-			elif randf() < 0.25 and not Global.passivetest:
-				sk = str(Skins.for_hero(pid).get("id", ""))
-			used.append(pid)
-			h.init_hero(self, t, pid, ROLE_LANE[role], sk, role)
-			var fp := MapData.fountain_pos(t)
-			var a := i * PI / 2.0 + PI / 4.0
-			h.position = fp + Vector3(cos(a) * 4.0, 0, sin(a) * 4.0)
-			if t == 0 and role == Global.player_role:
-				player = h
-				h.is_player = true
-				if Global.autotest:
-					h.controller = BotAIScript.new(h, self)
-			else:
+	# v1.5: the line-up is usually picked on the menu (for the loading screen); otherwise pick it now
+	var lineup: Array = Global.lineup
+	Global.lineup = []
+	if lineup.is_empty() or Global.practice:
+		lineup = Protectors.pick_lineup(Global.player_protector, Global.player_role, Global.practice)
+	var per_team := [0, 0]
+	for e in lineup:
+		var t: int = e["team"]
+		var role: String = e["role"]
+		var pid: String = e["pid"]
+		var sk: String = e["skin"]
+		var i: int = per_team[t]
+		per_team[t] += 1
+		var h := Hero.new()
+		h.init_hero(self, t, pid, ROLE_LANE[role], sk, role)
+		var fp := MapData.fountain_pos(t)
+		var a := i * PI / 2.0 + PI / 4.0
+		h.position = fp + Vector3(cos(a) * 4.0, 0, sin(a) * 4.0)
+		if e["player"]:
+			player = h
+			h.is_player = true
+			if Global.guide == "" and not (Global.autotest or Global.uitest or Global.passivetest):
+				h.spells = Loadout.spells_for(pid, role)   # v1.5 loadout
+				h.custom_build = Loadout.build_for(pid, role)
+			if Global.autotest:
 				h.controller = BotAIScript.new(h, self)
-			if t == 1:
-				h.dmg_mult = [0.85, 1.0, 1.12][Global.difficulty]
-				h.gold_mult = [0.85, 1.0, 1.15][Global.difficulty]
-			if h.controller != null:
-				h.auto_level()
-			elif Global.auto_level:
-				h.auto_level()
-			add_unit(h)
-			heroes.append(h)
-			i += 1
-
+		else:
+			h.controller = BotAIScript.new(h, self)
+		if t == 1:
+			h.dmg_mult = [0.85, 1.0, 1.12][Global.difficulty]
+			h.gold_mult = [0.85, 1.0, 1.15][Global.difficulty]
+		if h.controller != null:
+			h.auto_level()
+		elif Global.auto_level:
+			h.auto_level()
+		add_unit(h)
+		heroes.append(h)
 # ================================================================== main loop
 func _process(delta: float) -> void:
 	if game_over:
 		return
 	time += delta
+	if not pings.is_empty() and time - float(pings[0]["t"]) > 4.5:
+		pings.pop_front()
+	_enemy_surrender()
+	_demo_extras()
+	if Global.end_at > 0.0 and time >= Global.end_at:
+		_end_game(player.team)
+		return
 	_waves()
 	_update_camps()
 	if time > FIRST_WAVE:
@@ -775,6 +772,7 @@ func on_unit_killed(victim, killer) -> void:
 			if not first_blood and kh != null:
 				first_blood = true
 				bounty += 100
+				kh.got_first_blood = true
 				ann.append([2, "first_blood", "First Blood", "%s drew first blood" % kh.display_name])
 			var assist_list: Array = victim.assist_heroes()
 			if kh != null and kh.team != victim.team:
@@ -784,6 +782,8 @@ func on_unit_killed(victim, killer) -> void:
 				feed("%s  slew  %s" % [_hname(kh), _hname(victim)], Global.team_color(kh.team))
 				kh.multi_n = kh.multi_n + 1 if time - kh.multi_t <= MULTI_WINDOW else 1
 				kh.multi_t = time
+				kh.best_multi = maxi(kh.best_multi, kh.multi_n)
+				kh.best_streak = maxi(kh.best_streak, kh.streak)
 				if kh.multi_n >= 2:
 					var mk: int = mini(kh.multi_n, 4)
 					ann.append([3 + mk, ["", "", "double", "triple", "quadra"][mk], ["", "", "Double Kill", "Triple Kill", "Quadra Kill"][mk], kh.display_name])
@@ -794,6 +794,7 @@ func on_unit_killed(victim, killer) -> void:
 					if h2.team == victim.team and h2 != victim and not h2.dead:
 						wiped = false
 				if wiped:
+					team_aces[kh.team] += 1
 					ann.append([9, "ace", "Ace", "%s team wiped out %s team" % [Global.team_name(kh.team), Global.team_name(victim.team)]])
 				if not ann.is_empty():
 					ann.sort_custom(func(x, y): return x[0] > y[0])
@@ -816,7 +817,7 @@ func on_unit_killed(victim, killer) -> void:
 					a.on_takedown()
 			_share_xp(victim, 140.0 + 30.0 * victim.level, 24.0)
 			if victim == player:
-				hud.announce("You have been slain!  Respawning in %d" % int(ceil(victim.respawn_t)), Color(1, 0.35, 0.35), 2.5)
+				pass   # v1.5: the death recap and respawn timer say it (this text overlapped the kill banner)
 			elif kh == player:
 				hud.announce("You slew %s!" % victim.display_name, Color(1, 0.85, 0.3), 2.0)
 				Global.sound("kill", null, -2.0, 0.0)
@@ -919,6 +920,12 @@ func _end_game(win_team: int) -> void:
 	if Global.autotest:
 		print("[autotest] GAME OVER at %s - winner %s - kills %d:%d - towers %d:%d" % [_clock(), Global.team_name(win_team), team_kills[0], team_kills[1], team_towers[0], team_towers[1]])
 		_print_heroes()
+	if Global.endshot != "":
+		await get_tree().create_timer(4.0).timeout
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(Global.endshot)
+		get_tree().quit()
+	elif Global.autotest:
 		get_tree().quit()
 
 func _clock() -> String:
@@ -961,3 +968,115 @@ func _autotest_report(delta: float) -> void:
 		print("[autotest] TIME LIMIT reached without a winner")
 		_print_heroes()
 		get_tree().quit()
+
+# ------------------------------------------------------------------ v1.5 signals (pings)
+const PING_INFO := {"attack": ["Attack!", Color(1.0, 0.4, 0.35)], "gather": ["Gather here!", Color(0.45, 0.8, 1.0)],
+	"defend": ["Defend!", Color(0.5, 1.0, 0.6)], "retreat": ["Retreat!", Color(1.0, 0.85, 0.3)]}
+var pings: Array = []       # {kind, pos, t, team, text}
+var ping_ready := 0.0
+
+func _unit_label(u) -> String:
+	if u.kind == "hero" or u.kind == "monster":
+		return str(u.display_name)
+	if u.kind == "core":
+		return "the Core"
+	return "this tower" if u.kind == "tower" else ("the minions" if u.kind == "minion" else "this")
+
+## Signal to your team. The player's signals make up to 2 nearby allied bots answer and help.
+func ping(kind: String, pos: Vector3, from, tgt = null) -> void:
+	if from == player:
+		if time < ping_ready:
+			return
+		ping_ready = time + 0.7
+	var text: String = PING_INFO[kind][0]
+	if kind == "attack" and tgt != null:
+		text = "Attack %s!" % _unit_label(tgt)
+	elif kind == "defend" and tgt != null:
+		text = "Defend %s!" % _unit_label(tgt)
+	elif kind == "gather":
+		if pos.distance_to(MapData.DRAKE_POS) < 12.0:
+			text = "Gather at the Storm Drake!"
+		elif pos.distance_to(MapData.COLOSSUS_POS) < 12.0:
+			text = "Gather at the Colossus!"
+	var col: Color = PING_INFO[kind][1]
+	pings.append({"kind": kind, "pos": pos, "t": time, "team": from.team, "text": text})
+	if from.team != player.team:
+		return
+	hud.feed("%s: %s" % ["You" if from == player else from.display_name, text], col)
+	fx.ring(pos, 2.6, col, 1.2)
+	fx.pillar(pos, 0.5, col, 5.0, 1.0)
+	Global.sound("ping_retreat" if kind == "retreat" else "ping", null, -4.0, 0.0, 200)
+	if from == player:
+		_answer_ping(kind, pos, tgt)
+
+func _answer_ping(kind: String, pos: Vector3, tgt) -> void:
+	var cands: Array = []
+	for h in heroes:
+		if h != player and h.team == player.team and not h.dead and h.controller != null and h.controller.has_method("answer_call"):
+			cands.append(h)
+	cands.sort_custom(func(a, b): return a.flat_pos().distance_to(pos) < b.flat_pos().distance_to(pos))
+	var n := 0
+	for h in cands:
+		if n >= 2:
+			break
+		if h.controller.answer_call(kind, pos, tgt):
+			n += 1
+			var hh = h
+			var line: String = "Falling back!" if kind == "retreat" else ("On my way!" if hh.flat_pos().distance_to(pos) > 12.0 else "I'm here!")
+			schedule(0.5 + 0.4 * n, func():
+				if is_instance_valid(hh):
+					hud.feed("%s: %s" % [hh.display_name, line], Global.team_color(hh.team).lightened(0.35)))
+
+# ------------------------------------------------------------------ v1.5 surrender
+var surrendered := -1         # team that gave up (-1 = none)
+var enemy_surrender_check := 480.0
+
+## How far team `t` is behind (kills, plus 4 per tower difference).
+func behind_score(t: int) -> int:
+	return (team_kills[1 - t] - team_kills[t]) + 4 * (team_towers[1 - t] - team_towers[t])
+
+## Crushed enemy bots may give up after 8:00 (not in bot tests or Test Mode).
+func _enemy_surrender() -> void:
+	if Global.autotest or Global.practice or game_over or time < enemy_surrender_check:
+		return
+	enemy_surrender_check = time + 60.0
+	var et: int = 1 - player.team
+	if behind_score(et) >= 14 and randf() < 0.6:
+		surrendered = et
+		hud.kill_banner("ENEMY SURRENDERS", "The %s team gave up!" % Global.team_name(et), Color(1.0, 0.85, 0.35))
+		schedule(2.0, func(): _end_game(player.team))
+
+## v1.5 debug (--demo-extras, screenshots): pings at 3 s, and with --demo-death the player dies at 4 s.
+var _demo_done := 0
+func _demo_extras() -> void:
+	if not "--demo-extras" in OS.get_cmdline_user_args():
+		return
+	if _demo_done == 0 and time > 3.0:
+		_demo_done = 1
+		var foe = null
+		for h in heroes:
+			if h.team != player.team:
+				foe = h
+		ping("gather", player.flat_pos() + Vector3(8, 0, -6), player)
+		ping_ready = 0.0
+		ping("attack", player.flat_pos() + Vector3(-6, 0, -9), player, foe)
+		ping_ready = 0.0
+		ping("retreat", player.flat_pos() + Vector3(10, 0, 4), player)
+	if _demo_done == 1 and time > 3.5 and "--demo-perch" in OS.get_cmdline_user_args():
+		_demo_done = 3
+		for r in range(4, 40, 2):
+			for k in 16:
+				var d := Vector3(cos(k * TAU / 16.0), 0, sin(k * TAU / 16.0))
+				var p: Vector3 = player.flat_pos() + d * float(r)
+				if _demo_done == 3 and nav.is_solid(p) and not nav.is_solid(p - d * 1.5):
+					player.teleport(p - d * 1.5)
+					Kits.try_perch(player, d)
+					_demo_done = 4
+	if _demo_done == 1 and time > 4.0 and "--demo-death" in OS.get_cmdline_user_args():
+		_demo_done = 2
+		var foes: Array = heroes.filter(func(h): return h.team != player.team)
+		player.invulnerable = false
+		player.take_damage(250.0, "phys", foes[0])
+		player.take_damage(180.0, "magic", foes[1])
+		player.take_damage(90.0, "true", foes[0])
+		player.take_damage(9999.0, "magic", foes[2])

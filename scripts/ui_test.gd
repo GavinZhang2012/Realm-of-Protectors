@@ -166,7 +166,7 @@ func _process(delta: float) -> void:
 			p.cmd_stop()
 			p.acquire_t = 0.0
 		29:
-			_check(p.target != null and is_instance_valid(p.target) and p.target.team != p.team, "standing still next to an enemy auto-attacks it")
+			_check(p.target == null, "standing still next to an enemy does NOT auto-attack it (v1.5)")
 			game.hud.select_at(_screen_of(p.position + Vector3(0, 1, 0)))
 			_check(game.hud.selected == p, "clicking a unit selects it")
 		30:

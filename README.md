@@ -59,7 +59,7 @@ Main menu > **Hero Guides** (or **HERO GUIDE** on the setup screen, or **Watch t
 `run_game_admin.bat` starts the same game in admin mode: **infinite coins**, **every skin unlocked**, and an **EFFECTS LAB** button on the main menu and setup screen. The lab is Test Mode at level 15 with no cooldowns, so you can fire every ability and ultimate straight away. The admin copy keeps its own save file (`profile_admin.cfg`), so your real coins and skins are never touched.
 
 ## Advanced Protectors, difficulty and ratings (v1.4)
-There are now **20 Protectors, 5 per role**. Every Protector has a **difficulty** of 1–5 stars (Easy to Master) and ratings for **damage, survival, control and mobility**. They are shown on the setup screen (sorted easiest first) and in the Hero Guides.
+There are now **21 Protectors**: 5 per role, plus Iskra (v1.5), a 6th Stalker who can also play Mid Lane. Every Protector has a **difficulty** of 1–5 stars (Easy to Master) and ratings for **damage, survival, control and mobility**. They are shown on the setup screen (sorted easiest first) and in the Hero Guides.
 - The original 8 are the easier ones (1–3 stars). The 12 new ones (3–5 stars) have harder, Honor of Kings-inspired mechanics with original names and looks:
   - **Vanguard:** Rhogar (throw enemies into walls), Corsa (a wave that carries enemies), Ysolde (two stances that change her skills).
   - **Arcanist:** Veyl (rune traps and a board enemies cannot leave), Lirael (triple dash, a boomerang fan, healing), Kestrel (a long-range sniper whose ultimate fires 3 times).
@@ -73,9 +73,44 @@ There are now **20 Protectors, 5 per role**. Every Protector has a **difficulty*
 - **Training**: the start screen is now Play, Training, Skin Shop, Settings and Quit. Training holds How to Play, Hero Guides and the Effects Lab (admin copy) or Test Mode.
 - **Graphics**: rebuilt trees (layered drooping pines, clumpy oaks on branches, a new tall cypress), shading toward the ground, colour patches across the forest, light through leaves, softer greens, and ambient occlusion on High quality.
 
+## Every Protector sounds different (v1.5)
+Each of the 21 Protectors has their **own attack sound and a sound for each of their 4 abilities** (105 in all), built in code from a sound family that fits them: stone for Brakka, wind for Lyra, hex for Morwen, star chimes for Solis, a gunshot with a shell clink for Grit, tide for Corsa, a dragon roar for Azhar, wing flutters for Iskra, and so on. They are built in the background when the game starts.
+
+**Lyra early-game buff (v1.5):** +3.5 attack damage, +45 health, +2 armor and a little attack speed; Piercing Arrow does more damage early (58 at rank 1, was 40), costs less mana and has a shorter cooldown; Tumble's empowered attack is stronger at low ranks.
+
+## New Protector: Iskra, the Wallwing (v1.5)
+A winged hunter who fights from the walls. **Jungle** (Stalker), or **Mid Lane** as a flex pick. 5 stars: the hardest Protector to master.
+- **Two forms.** On the ground: short-range strikes with a little lifesteal. On a wall: long-range bolts (about 10 m) and a different version of every skill. **Once he climbs a wall he stays there**: walking and stuns don't bring him down. Only skill 3 (Wall Drop) or 4 (the ultimate) do, or being knocked out of the sky during Wall Flight. Landing makes his next attack Swoop (bonus damage and a slow).
+- **1 Talon Dive / Sky Dive**: a spirit hawk smashes a small area near you; from the wall it reaches 11 m.
+- **2 Wall Climb / Wall Flight**: leap onto a wall (rocks, jungle walls, the map edge). On the wall: fly to another wall while shooting the nearest enemy - a stun, root, knock-up or silence on the way knocks you out of the sky.
+- **3 Shadow Talon / Wall Drop**: leap onto an enemy; from the wall, drop onto an enemy or any spot within 12 m with a heavy slowing hit (free to cast - your way down).
+- **4 Thousand Talons**: 7 strikes from the air, untargetable, then a dive. From a wall you drop down to do it.
+- Skin: **Snow Owl**. Hero Guide and builds for both roles.
+
+## Signals, death recap, surrender, Ranked and daily missions (v1.5)
+- **Signals**: press **G** to ping what is under the cursor (an enemy = "Attack X!", your tower = "Defend!", the ground = "Gather here!", near the Drake = "Gather at the Storm Drake!"), **T** for "Retreat!". Works on the minimap too. Markers show in the world and on the minimap, and up to 2 nearby allied bots answer ("On my way!") and come to help. Keys can be changed in Settings.
+- **Death recap**: while you wait to respawn, see who killed you and every source of damage in your last 15 seconds, split into physical, magic and true.
+- **Surrender**: Esc > Surrender vote after 5:00 (3 of 4 votes; your bots agree when the team is clearly behind; one vote per 90 s). A crushed enemy team may surrender after 8:00.
+- **Ranked**: choose "Ranked" as the Match type on the setup screen. Climb Bronze, Silver, Gold, Platinum, Diamond, Master and Mythic (5 stars per tier): win +1 star (+2 as MVP), lose -1 star (none as SVP). Bots are Easy in Bronze / Silver, Normal in Gold / Platinum, Hard from Diamond. Your rank shows on the title screen, the Profile and the match report.
+- **Daily missions**: 3 new missions every day on the title screen (win a match, get 8 kills, deal 15,000 damage...), each paying coins.
+
+## Loadouts (v1.5)
+No arcanas: before a match press **Edit Loadout** on the setup screen (your current loadout is shown next to it). For each Protector and role you choose:
+- **2 battle spells** from Flash, Heal, Barrier (shield), Purify (removes all crowd control, even while stunned), Sprint, Scorch (true-damage burn on an enemy Protector), Frostbite (slow + 30% less damage dealt), Smite (Stalkers only, always slot 2) and Teleport (Vanguards only).
+- **A 6-item build** of finished items (one pair of boots, one jungle item and only with Smite). Quick buy (5), auto-buy and the shop follow it. "Use Recommended" puts the default build back.
+Loadouts are saved with your profile; bots use the recommended ones.
+
+## Loading screen, Profile and match results (v1.5)
+- **Loading screen**: both teams face off (portrait, name, title, role, flex tag, skin) with loading bars and a tip while the map is built. The line-up is picked on the menu (`Protectors.pick_lineup`).
+- **Match report** after every match: both teams with level, K/D/A, CS, gold, damage dealt, damage taken and tower damage, each with its share of the team as a bar and %, a score with MVP / SVP, items, and your highlights (damage / gold / taken share, kill participation, best multi-kill, XP, coins, new honors). Buttons: Play Again, Match History, Main Menu.
+- **Profile** (main menu): **Info** (editable name, account level and XP, matches, win rate, MVPs, average K/D/A, role win rates, recent form), **Match History** (last 50 matches, click one for its full report) and **Honors** (20 achievements that pay coins once, plus a Bronze / Silver / Gold / Legend mastery tier for every Protector). Saved in `records.cfg` in the user folder (the admin copy uses `records_admin.cfg`). Test Mode and Hero Guides are not recorded.
+
 ## Menu music and announcer (v1.5)
-- The start screen plays an original theme composed in code (`scripts/audio/music.gd`: D minor, 80 BPM, a 48 s loop with pad, bass, harp, melody and drums). It is generated once on a background thread and cached in the user folder. Volume: Settings > Music.
-- To use your own song instead, put `menu.ogg`, `menu.mp3` or `menu.wav` in a `music` folder. That folder is in `.gitignore`, so it is never uploaded.
+- Two original themes composed in code (`scripts/audio/music.gd`), generated once on a background thread and cached in the user folder. Volume: Settings > Music.
+  - Start screen: **Heart of the Realm**, an emotional anthem (72 BPM half-time, Bm G D A, piano verse, build, big chorus with wide synths, pumping bass and half-time drums, 53 s loop that starts at the build, so the chorus hits in ~7 s).
+  - Training: **Protectors Rise**, a brave march (D major, 108 BPM, galloping strings, brass melody, timpani and snare, 35.6 s loop starting on the drum roll into the big half).
+  - Skin Shop: **Moonlit Market**, calm (D minor, 80 BPM, harp and soft melody, 48 s loop starting where the drums come in).
+- To use your own song instead, put `menu.ogg`, `training.ogg` or `shop.ogg` (or .mp3 / .wav) in a `music` folder. That folder is in `.gitignore`, so it is never uploaded.
 - **Kill announcer**: First Blood, Double / Triple / Quadra Kill (kills within 10 s), Ace (whole enemy team down), Killing Spree / Rampage / Legendary (3 / 5 / 7 in a row) and Shutdown show a big banner with a fanfare (a darker one when the enemy scores). Optional voice lines: add `sounds/announcer/<first_blood|double|triple|quadra|ace|spree|shutdown>.ogg`.
 
 ## Signature effects and flex roles (v1.5)
@@ -115,3 +150,8 @@ Godot_v4.8-stable_win64_console.exe --path . -- --menushot=out.png --settings   
 A bot match ends by printing each Protector's K/D/A, CS, damage to Protectors, damage to towers and damage taken. Balance from the average of many matches, not from one.
 
 The full design notes and progress log are in the Obsidian vault: `Projects/Realm of Protectors/`.
+
+## Attack range ring, monsters and the map (v1.5)
+- **Your attack range** is shown as a ring under your Protector: faint all the time, brighter when an enemy is in reach. It follows range changes (items, Iskra on a wall). Turn it off with "Show my attack range" on the setup screen.
+- **New monster models**: wolves with a fur ridge and bushy tail, proper raptors (long tail, claws, feather crest), and boulder golems with big fists (crystals on the Azure Sentinel, lava and flames on the Ember Brute).
+- **Map**: 6 more rock walls and 5 more brush patches per side; calmer grass that blends into the ground; lusher brush; a clear teal river (no more tile lines) with flow, soft light patterns and glints; rowboats, docks, floating barrels and driftwood, and lantern buoys.

@@ -360,6 +360,8 @@ func take_damage(amount: float, dtype: String, source, show_number := true) -> f
 	if dead or invulnerable or amount <= 0.0:
 		return 0.0
 	var dmg := amount
+	if source != null and is_instance_valid(source) and source is Unit:
+		dmg *= maxf(0.0, 1.0 + source.b("dmg_out"))   # v1.5 Frostbite: the chilled attacker deals less
 	if dtype == "phys":
 		# v1.3: armor penetration (Doombringer) and Rend shred (Warlord's Axe)
 		var apen := 0.0
@@ -487,6 +489,10 @@ func _attack_sfx() -> void:
 	var pos := flat_pos()
 	match kind:
 		"hero":
+			var pid: String = str(self.get("pid"))
+			if Global.sfx and Global.sfx.has_hero(pid):
+				Global.sfx.play("atk_" + pid, pos, -3.0, 0.08)
+				return
 			var st: String = self.get("pdata")["style"]
 			match st:
 				"archer": Global.sound("arrow", pos, -3.0)

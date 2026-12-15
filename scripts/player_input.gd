@@ -225,6 +225,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			"buy":
 				game.hud.quick_buy()
 				return
+			"ping":
+				_ping(false)
+				return
+			"ping_retreat":
+				_ping(true)
+				return
 			"cam_lock":
 				game.camera_rig.locked = not game.camera_rig.locked
 				game.hud.announce("Camera " + ("locked" if game.camera_rig.locked else "unlocked (move mouse to screen edge)"), Color(0.8, 0.9, 1), 1.2)
@@ -272,6 +278,31 @@ func _slot_of(k: int) -> int:
 
 ## Where an ability aims: the enemy under the cursor if there is one (its feet, not the ground
 ## behind its body), otherwise the ground under the cursor.
+## v1.5 signals: G pings what is under the cursor (enemy = Attack, your tower = Defend, ground = Gather),
+## T pings Retreat. Works on the minimap too. Allied bots nearby answer and come to help.
+func _ping(retreat: bool) -> void:
+	var mp := get_viewport().get_mouse_position()
+	var pos = game.hud.minimap_world(mp)
+	var tgt = null
+	if pos == null:
+		pos = _mouse_ground()
+		if hovered != null and is_instance_valid(hovered) and not hovered.dead:
+			tgt = hovered
+			pos = hovered.flat_pos()
+	var kind := "gather"
+	if retreat:
+		kind = "retreat"
+	elif tgt != null:
+		kind = "attack"
+	else:
+		for st in game.structures:
+			if not st.dead and st.team == game.player.team and st.flat_pos().distance_to(pos) < 5.0:
+				kind = "defend"
+				tgt = st
+				pos = st.flat_pos()
+				break
+	game.ping(kind, pos, game.player, tgt)
+
 func aim_point() -> Vector3:
 	if hovered != null and is_instance_valid(hovered) and not hovered.dead:
 		return hovered.flat_pos()

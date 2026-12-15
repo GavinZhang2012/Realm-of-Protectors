@@ -86,6 +86,10 @@ const LIST := {
 		"color": Color(0.85, 0.92, 1.0), "accent": Color(0.45, 0.85, 1.0), "fx": Color(0.5, 0.85, 1.0),
 		"extra": "antlers", "aura": Color(0.55, 0.9, 1.0),
 		"desc": "A ghost of the old forest with antlers of light."},
+	"iskra": {"id": "iskra_snowowl", "name": "Snow Owl", "price": 600,
+		"color": Color(0.88, 0.9, 0.95), "accent": Color(0.55, 0.82, 1.0), "fx": Color(0.6, 0.85, 1.0),
+		"extra": "ice", "aura": Color(0.65, 0.88, 1.0),
+		"desc": "White feathers, an ice crown and frost-tipped bolts."},
 }
 
 ## The skin with this id, or {} (the default look).
