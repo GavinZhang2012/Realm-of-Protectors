@@ -18,8 +18,8 @@ const ROLE_INFO := {
 }
 const DIFFICULTY_NAMES := ["Easy", "Normal", "Hard"]
 
-var player_role := "arcanist"
-var player_protector := "morwen"
+var player_role := "vanguard"
+var player_protector := "brakka"
 var difficulty := 1
 var auto_level := false
 var shadows := true
@@ -273,6 +273,8 @@ func _ready() -> void:
 	if "--uitest" in args:
 		uitest = true
 		start_now = true
+		player_role = "arcanist"     # the UI test is written around Morwen (Heal on F, skillshot on 1)
+		player_protector = "morwen"
 	if "--admin" in args and OS.is_debug_build():
 		admin = true   # v1.5: never in the published (release) game, so nobody gets free coins and skins
 	if "--practice" in args:
@@ -370,6 +372,19 @@ func set_display(m: int) -> void:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	else:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+		_fit_window()
+
+## v1.5b: a windowed game must fit the screen it is on (title bar and taskbar included), or the
+## bottom of every menu falls off small or scaled screens. 16:9, as big as fits, centred.
+func _fit_window() -> void:
+	var scr := DisplayServer.window_get_current_screen()
+	var r := DisplayServer.screen_get_usable_rect(scr)
+	var title_bar := 40
+	var k := minf(r.size.x * 0.94 / 1600.0, (r.size.y - title_bar) * 0.94 / 900.0)
+	var s := Vector2i(int(1600.0 * k), int(900.0 * k))
+	DisplayServer.window_set_min_size(Vector2i(960, 540).min(s))
+	DisplayServer.window_set_size(s)
+	DisplayServer.window_set_position(r.position + Vector2i((r.size.x - s.x) / 2, title_bar + (r.size.y - title_bar - s.y) / 2))
 
 ## F11 switches Windowed / Fullscreen anywhere in the game.
 func _unhandled_key_input(event: InputEvent) -> void:

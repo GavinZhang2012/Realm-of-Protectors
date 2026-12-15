@@ -142,6 +142,12 @@ static func draw_icon(ci: CanvasItem, key: String, r: Rect2, bg := Color(0, 0, 0
 		glyph = SPELL[id][0]
 		gc = SPELL[id][1]
 		bgc = SPELL[id][2]
+	elif kind == "glyph":
+		# v1.5: any glyph by name, "glyph:book,#ffd070" (menus)
+		var gp := id.split(",")
+		glyph = gp[0]
+		if gp.size() > 1:
+			gc = Color(gp[1])
 	if bg.a > 0.0:
 		bgc = bg
 	_ci = ci

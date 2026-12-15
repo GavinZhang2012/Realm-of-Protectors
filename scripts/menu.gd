@@ -383,31 +383,59 @@ func _profile_screen(tab := "info") -> void:
 
 # ------------------------------------------------------------------ training hub (v1.5)
 ## One place for learning: How to Play, Hero Guides, and the Effects Lab (admin) or Test Mode.
+## v1.5b: one place for learning. Three big step cards (How to Play, Hero Guide, Test Mode / Effects Lab),
+## each with an icon, plus a strip showing which Protector the guide and Test Mode will use.
 func _training_screen() -> void:
 	_clear()
 	Global.music.play("training")   # v1.5: the brave march plays across Training
-	shade.color = Color(0.02, 0.03, 0.06, 0.45)
+	shade.color = Color(0.02, 0.03, 0.06, 0.5)
 	var v := VBoxContainer.new()
-	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_theme_constant_override("separation", 22)
-	screen_root.add_child(v)
-	v.add_child(_heading("TRAINING", 56))
-	v.add_child(_label("Learn the game, watch every Protector in action, or try skills on practice dummies.", 18, Color(0.86, 0.9, 1.0)))
+	v.add_theme_constant_override("separation", 16)
+	var outer := _panel(v)
+	outer.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	outer.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	screen_root.add_child(outer)
+	v.add_child(_heading("TRAINING", 52))
+	v.add_child(_label("New here? Go left to right: learn the basics, watch a Protector, then try them yourself.", 18, Color(0.86, 0.9, 1.0)))
+	# the Protector the guide and Test Mode will use
+	var pid: String = Global.player_protector if Protectors.LIST.has(Global.player_protector) else "brakka"
+	var pd: Dictionary = Protectors.LIST[pid]
+	var strip := HBoxContainer.new()
+	strip.add_theme_constant_override("separation", 14)
+	strip.alignment = BoxContainer.ALIGNMENT_CENTER
+	strip.add_child(HeroBadge.make(pid, 52))
+	var who := VBoxContainer.new()
+	who.add_theme_constant_override("separation", 0)
+	var n := _label("%s, %s" % [pd["name"], pd["title"]], 20, UITheme.GOLD_BRIGHT)
+	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	who.add_child(n)
+	var rl := _label("%s  -  %s" % [Global.ROLE_INFO[pd["role"]]["name"], Protectors.diff_name(pid)], 15, Color(0.75, 0.8, 0.9))
+	rl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	who.add_child(rl)
+	strip.add_child(who)
+	var change := _btn("Change", Vector2(120, 40), 16)
+	change.tooltip_text = "Pick another Protector on the Play screen"
+	change.pressed.connect(_setup_screen)
+	strip.add_child(change)
+	var sbox := _inset(strip)
+	sbox.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sbox.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	sbox.custom_minimum_size = Vector2(560, 0)
+	v.add_child(sbox)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 24)
+	row.add_theme_constant_override("separation", 20)
 	v.add_child(row)
-	row.add_child(_training_card("How to Play", "The basics: lanes, jungle, towers, items, controls and how to win.", "Read", _howto_screen))
-	row.add_child(_training_card("Hero Guides", "Watch each of the %d Protectors play: every skill, the passive, when they are strong and their best combos." % Protectors.LIST.size(), "Watch", _guides_screen))
-	var pname: String = str(Protectors.LIST.get(Global.player_protector, {}).get("name", "your Protector"))
+	row.add_child(_training_card(1, "book,#ffd27a", "How to Play", "Lanes, jungle, towers, items, controls and how to win. Five minutes to read.", "Read", _howto_screen))
+	row.add_child(_training_card(2, "eye,#8fd8ff", "Hero Guides", "Watch %s play: every skill, the passive, when they are strong and their best combos. All %d Protectors are in here." % [pd["name"], Protectors.LIST.size()], "Watch", _guides_screen))
 	if Global.admin:
-		row.add_child(_training_card("Effects Lab", "Admin: level 15, no cooldowns, every skin. Fire %s's skills to check effects. Pick another Protector on the Play screen." % pname, "Open lab", func():
+		row.add_child(_training_card(3, "flame,#ff9a66", "Effects Lab", "Admin: level 15, no cooldowns, every skin. Fire %s's skills to check effects." % pd["name"], "Open lab", func():
 			Global.practice = true
 			Global.guide = ""
 			Global.effects_lab = true
 			_start(), Color(1.0, 0.6, 0.4)))
 	else:
-		row.add_child(_training_card("Test Mode", "Try %s's skills on dummies that cannot move. Change your level and turn off cooldowns. Pick another Protector on the Play screen." % pname, "Practice", func():
+		row.add_child(_training_card(3, "crosshair,#9cf0a0", "Test Mode", "Try %s's skills on dummies that cannot move. Change your level and turn off cooldowns." % pd["name"], "Practice", func():
 			Global.practice = true
 			Global.guide = ""
 			Global.effects_lab = false
@@ -418,15 +446,26 @@ func _training_screen() -> void:
 	bc.add_child(back)
 	v.add_child(bc)
 
-func _training_card(title: String, desc: String, action: String, fn: Callable, col := Color(1, 0.85, 0.5)) -> Control:
+func _training_card(step: int, glyph: String, title: String, desc: String, action: String, fn: Callable, col := Color(1, 0.85, 0.5)) -> Control:
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 12)
-	v.custom_minimum_size = Vector2(320, 230)
-	var t := _label(title, 28, col)
-	v.add_child(t)
+	v.add_theme_constant_override("separation", 10)
+	v.custom_minimum_size = Vector2(330, 0)
+	var top := HBoxContainer.new()
+	top.alignment = BoxContainer.ALIGNMENT_CENTER
+	top.add_theme_constant_override("separation", 10)
+	var stepl := _label("STEP %d" % step, 13, Color(0.7, 0.75, 0.85))
+	top.add_child(stepl)
+	v.add_child(top)
+	var ic := Control.new()
+	ic.custom_minimum_size = Vector2(96, 96)
+	ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ic.draw.connect(func(): Icons.draw_icon(ic, "glyph:" + glyph, Rect2(Vector2.ZERO, Vector2(96, 96)), Color(0.16, 0.17, 0.24)))
+	v.add_child(ic)
+	v.add_child(_label(title, 28, col))
 	var d := _label(desc, 16, Color(0.86, 0.9, 1.0))
 	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	d.custom_minimum_size = Vector2(320, 110)
+	d.custom_minimum_size = Vector2(330, 96)
 	d.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(d)
 	var b := _btn(action, Vector2(220, 50), 20)
@@ -434,7 +473,13 @@ func _training_card(title: String, desc: String, action: String, fn: Callable, c
 	var bc := CenterContainer.new()
 	bc.add_child(b)
 	v.add_child(bc)
-	return _panel(v)
+	var card := _inset(v)
+	var sb: StyleBoxFlat = card.get_theme_stylebox("panel").duplicate()
+	sb.border_color = Color(col.r, col.g, col.b, 0.45)
+	sb.set_border_width_all(2)
+	sb.set_content_margin_all(18)
+	card.add_theme_stylebox_override("panel", sb)
+	return card
 
 # ------------------------------------------------------------------ hero guides (v1.1)
 func _guides_screen() -> void:
@@ -716,7 +761,7 @@ func _setup_screen() -> void:
 		Global.guide = ""
 		_start())
 	row.add_child(start)
-	var initial: String = Global.player_role if Global.player_role in Global.ROLES else "arcanist"
+	var initial: String = Global.player_role if Global.player_role in Global.ROLES else "vanguard"
 	_pick_role(initial)
 
 func _pick_role(r: String) -> void:

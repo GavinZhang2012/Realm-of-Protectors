@@ -9,6 +9,13 @@ Roles: **Vanguard** (top), **Arcanist** (mid), **Stalker** (jungle), **Ranger** 
 - Double-click `run_game.bat`. It needs Godot 4.8: `winget install GodotEngine.GodotEngine`.
 - Or open `project.godot` in Godot and press F5.
 
+## Menus (v1.5)
+- Title screen: four big buttons, **PLAY**, **Profile**, **Skin Shop** and **Quit**, plus the Ranked and Daily Missions panel on the right.
+- **Training** (How to Play, Hero Guides, Test Mode) is a button on the Play screen; **Settings** is a tab in Profile (and Esc in a match).
+- Training shows 3 numbered step cards with icons and a strip with your current Protector (Change goes back to Play). The Play screen opens on Vanguard / Brakka.
+- In windowed mode the window sizes itself to 94% of the screen it is on (16:9, centred), so the bottom never falls off a scaled or small screen.
+- Debug: `--menushot=png --gallery=N` shows page N of every Protector in their default look (front) and skin (back); `--gallery-only=iskra` is a close-up.
+
 ## Publishing (v1.5)
 - Build the player version: install the Godot 4.8 export templates (Editor > Manage Export Templates, or put `windows_release_x86_64.exe` in `%APPDATA%Godotxport_templates.8.stable`), then run
   `godot --headless --export-release "Windows Desktop" export/windows/RealmOfProtectors.exe`.
@@ -17,7 +24,7 @@ Roles: **Vanguard** (top), **Arcanist** (mid), **Stalker** (jungle), **Ranger** 
 - The released game starts fullscreen (F11 or Settings > Display switches), has a small Quit button, and ignores `--admin`.
 
 ## Controls
-These are the default keys. **Settings** (main menu, or Esc in a match) lets you switch to **WASD movement**, use **Q W E R** or **Z X C V** for abilities, choose **quick cast** (cast the moment you press the key), and rebind any key. Settings are saved between sessions.
+These are the default keys. **Settings** (Profile > Settings, or Esc in a match) lets you switch to **WASD movement**, use **Q W E R** or **Z X C V** for abilities, choose **quick cast** (cast the moment you press the key), and rebind any key. Settings are saved between sessions.
 
 Right-click: move, or attack the red-outlined enemy (hold to keep moving) · Left-click: attack the outlined enemy, or attack-move ·
 1 2 3 4: hold to aim, release to cast (left-click casts now, right-click cancels) · with a skill point, press 1-4 out of combat (Ctrl+1-4 in a fight) or click the gold **+** to level up ·
