@@ -94,7 +94,11 @@ static func torus(inner: float, outer: float) -> TorusMesh:
 	m.ring_segments = 6
 	return m
 
+static var no_ring := false   # v1.5: key art builds heroes without the team ring under their feet
+
 static func team_ring(parent: Node3D, team: int, r: float) -> void:
+	if no_ring:
+		return
 	var c := Global.team_color(team)
 	part(parent, torus(r * 0.86, r), c, Vector3(0, 0.06, 0), Vector3.ZERO, 1.2)
 
@@ -147,7 +151,7 @@ static var _rig_cache: Dictionary = {}
 ##   "Tip" / "TipBase" (and "TipL")  markers on the weapon for swing trails; "Muzzle" for guns.
 ## `skin` is an entry from Skins.LIST, or {} for the default look. Meshes are cached per look.
 static func hero(pd: Dictionary, team: int, skin: Dictionary = {}) -> Node3D:
-	var key := "rig_%s_%d_%s" % [pd["name"], team, str(skin.get("id", ""))]
+	var key := "rig_%s_%d_%s%s" % [pd["name"], team, str(skin.get("id", "")), "_nr" if no_ring else ""]
 	if not _rig_cache.has(key):
 		_rig_cache[key] = _build_rig(pd, team, skin)
 	var data: Dictionary = _rig_cache[key]

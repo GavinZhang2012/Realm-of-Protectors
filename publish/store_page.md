@@ -14,25 +14,64 @@ A 3D 4v4 MOBA you can play solo: three lanes, a jungle, 21 Protectors and smart 
 
 ## Description
 
-**Realm of Protectors** is a 3D MOBA built for playing solo. You and three bot teammates face four bot enemies on a map with three lanes, a river and a jungle full of monsters. Destroy the enemy Core to win. A match takes about 8 minutes.
+**Three lanes. One jungle. One Core to protect.**
 
-### Features
-- **21 Protectors** across four roles: Vanguard (top), Arcanist (mid), Stalker (jungle) and Ranger (bottom), from easy picks to master-level heroes like Iskra, who climbs walls and fights from above.
-- **Smart bots** that farm, gank, take objectives and retreat. Pick Easy, Normal or Hard, or play **Ranked** and climb from Bronze to Mythic.
-- **Items and loadouts**: an in-match shop with recommended builds, plus battle spells (Flash, Heal, Smite, Teleport).
-- **Training**: How to Play, a **Hero Guide** for every Protector that shows their best combos, and **Test Mode** to try skills on practice dummies.
-- **Skins, daily missions and match history**: earn coins by winning and spend them in the Skin Shop.
-- Every Protector has their own sounds, effects and animations.
-- Rebind every key, switch to WASD movement or Q W E R abilities, and choose quick cast.
+**Realm of Protectors** is a 3D 4v4 MOBA made for playing on your own. You and three bot teammates take on four bot enemies across a full map with three lanes, a river, a jungle full of monsters and drakes to fight over. Push your lane, gank, take objectives, and destroy the enemy Core before they destroy yours. A match takes about 8 minutes, so it's easy to play "just one more".
+
+No internet, no queue, no waiting for other players. Just pick a Protector and play.
+
+### Pick your role
+- **Vanguard (top lane):** tanks and fighters who start fights and soak damage.
+- **Arcanist (mid lane):** mages with big spell damage from a safe distance.
+- **Stalker (jungle):** hunters who farm the jungle and ambush other lanes.
+- **Ranger (bottom lane):** ranged attackers who grow into the strongest damage in the game.
+
+### 21 Protectors
+Every Protector has a passive, three skills and an ultimate, plus their own model, effects, sounds and a skin. Each one is rated from 1 to 5 stars for difficulty, so you can start easy and work your way up.
+
+- **Vanguard:** Brakka the Stonewarden, Corsa the Tidebreaker, Kaida the Bladebreaker, Rhogar the Warlord, Ysolde the Twin Blade
+- **Arcanist:** Kestrel the Far-Seer, Lirael the Petal Dancer, Morwen the Hexweaver, Solis the Starcaller, Veyl the Gridmaster
+- **Stalker:** Iskra the Wallwing, Kaelen the Banner Spear, Ryn the Riftblade, Selka the Moonblade, Thorne the Wildheart, Vex the Nightfang
+- **Ranger:** Azhar the Dragonborn, Faen the Shiftbow, Grit the Gunslinger, Lyra the Windrunner, Tamsin the Cannoneer
+
+Some Protectors are **flex picks** that can play a second role. Try Iskra, who flies between walls, perches on them and rains crossbow bolts on enemies below.
+
+### Bots that actually play the game
+The bots farm, trade, gank, dodge skillshots, take towers and drakes, and run away when they're losing. Choose **Easy**, **Normal** or **Hard**, or play **Ranked** and climb from Bronze through Silver, Gold, Platinum, Diamond and Master to **Mythic**.
+
+### Build your Protector
+- **45 items** in the in-match shop, with a recommended build for every Protector. Press 5 to buy the next item, or turn on auto-buy.
+- **9 battle spells** to choose from: Flash, Heal, Smite, Teleport, Barrier, Purify, Sprint, Scorch and Frostbite.
+- Save a **loadout** (2 spells and a 6-item build) for each Protector.
+
+### Learn and practise
+- **How to Play** explains lanes, the jungle, towers, items and controls.
+- **Hero Guides** show every Protector in action: each skill, when they're strong, and their best combos.
+- **Test Mode** lets you try any Protector on practice dummies. Change your level, turn off cooldowns and test your combos.
+
+### Keep coming back
+- **Daily missions** that pay coins.
+- **Skin Shop:** spend your coins on a skin for every Protector, with a 3D preview.
+- **Profile:** your stats, win rate per role, history of your last 50 matches with a full report for each, and 20 achievements to unlock.
+- Signals, a death recap, surrender votes, and an MVP at the end of every match.
 
 ### Controls
-Right-click to move and attack, 1 2 3 4 to aim and cast, D / F for battle spells, P for the shop, B to recall. Everything can be changed in Settings.
+Right-click to move and attack, **1 2 3 4** to aim and cast, **D / F** for battle spells, **P** for the shop, **B** to recall. You can switch to **WASD movement**, **Q W E R** abilities or **quick cast**, and rebind every key in Settings. Press **F11** for fullscreen or windowed.
+
+### How to install
+1. Download the zip.
+2. Right-click it and choose **Extract All** (the game won't run from inside the zip).
+3. Open the folder and double-click **RealmOfProtectors.exe**.
+
+The game is new and not code-signed, so Windows may show "Windows protected your PC". Click **More info**, then **Run anyway**.
 
 ### Requirements
-Windows 10 or 11 (64-bit) and a graphics card with OpenGL 3.3. On slow PCs, set Graphics to Low.
+- Windows 10 or 11 (64-bit)
+- A graphics card with OpenGL 3.3 (almost every PC from the last 10 years)
+- If it runs slowly, set Graphics to Low on the Play screen.
 
-### Note
-The game is new and not code-signed, so Windows may show "Windows protected your PC". Click **More info**, then **Run anyway**.
+### Feedback
+This is version 1.5 and I'm still working on it. If you find a bug or have an idea for a new Protector, leave a comment below!
 
 ---
 

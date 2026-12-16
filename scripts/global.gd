@@ -377,6 +377,9 @@ func set_display(m: int) -> void:
 ## v1.5b: a windowed game must fit the screen it is on (title bar and taskbar included), or the
 ## bottom of every menu falls off small or scaled screens. 16:9, as big as fits, centred.
 func _fit_window() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shot=") or a.begins_with("--menushot=") or a.begins_with("--wallpaper=") or a == "--uitest":
+			return   # screenshots and tests ask for an exact size (--resolution)
 	var scr := DisplayServer.window_get_current_screen()
 	var r := DisplayServer.screen_get_usable_rect(scr)
 	var title_bar := 40

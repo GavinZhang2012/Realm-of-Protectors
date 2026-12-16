@@ -74,10 +74,14 @@ func _ready() -> void:
 	player_input = PlayerInputScript.new()
 	player_input.game = self
 	add_child(player_input)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--wallpaper="):
+			_wallpaper(a.substr(12))   # v1.5: key art of the whole map (scripts/visuals/wallpaper.gd)
 	if Global.practice:
 		hud.announce("Test Mode: try your skills on the dummies. Use the panel on the right.", Color(1, 0.95, 0.7), 4.0)
 	else:
 		hud.announce("Welcome to the Realm. Minions spawn in %d seconds!" % int(FIRST_WAVE), Color(1, 0.95, 0.7), 3.0)
+		_match_start_voice()
 	if Global.autotest:
 		print("[autotest] player = %s (%s)" % [player.display_name, player.role])
 	if Global.practice:
@@ -256,6 +260,16 @@ func _process(delta: float) -> void:
 		get_viewport().get_texture().get_image().save_png(path)
 		print("[shot] saved ", path)
 		get_tree().quit()
+
+func _wallpaper(path: String) -> void:
+	await get_tree().create_timer(5.0).timeout   # after the loading screen has faded out
+	Wallpaper.build(self)
+	get_tree().paused = true
+	for i in 8:
+		await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(path)
+	print("[wallpaper] saved ", path)
+	get_tree().quit()
 
 func schedule(delay: float, fn: Callable) -> void:
 	scheduled.append([time + delay, fn])
@@ -817,7 +831,10 @@ func on_unit_killed(victim, killer) -> void:
 					a.on_takedown()
 			_share_xp(victim, 140.0 + 30.0 * victim.level, 24.0)
 			if victim == player:
-				pass   # v1.5: the death recap and respawn timer say it (this text overlapped the kill banner)
+				# v1.5: the death recap and respawn timer show it (text overlapped the kill banner); voice only
+				_say_later("you_have_been_slain")
+			elif victim.team == player.team:
+				_say_later("your_teammate_has_been_slain", 2500)
 			elif kh == player:
 				hud.announce("You slew %s!" % victim.display_name, Color(1, 0.85, 0.3), 2.0)
 				Global.sound("kill", null, -2.0, 0.0)
@@ -853,8 +870,8 @@ var _voices: Dictionary = {}
 var last_announce := ""   # for tests
 
 ## v1.5 announcer: a big banner and a fanfare (a darker one when the enemy team scores).
-## Optional voice lines: put sounds/announcer/<key>.ogg (first_blood, double, triple, quadra,
-## ace, spree, shutdown) in the project and they play over the fanfare.
+## Optional voice lines: put sounds/announcer/<banner>.mp3|ogg|wav in the project (see
+## announcer_voice) and they play over the fanfare.
 func _announce(key: String, title: String, sub: String, team: int) -> void:
 	last_announce = key
 	var c: Color = Global.team_color(team)
@@ -865,11 +882,62 @@ func _announce(key: String, title: String, sub: String, team: int) -> void:
 		return
 	var good: bool = player == null or team == player.team
 	Global.sfx.play("ann_" + key if good else "ann_enemy", null, -1.0, 0.0, 0)
-	if not _voices.has(key):
-		_voices[key] = Music.load_file("res://sounds/announcer/" + key, false)
-	if _voices[key] != null:
-		Global.sfx.streams["voice_" + key] = _voices[key]
-		Global.sfx.play("voice_" + key, null, 2.0, 0.0, 0)
+	# the voice file is named after the banner: first_blood, double_kill, triple_kill, quadra_kill,
+	# killing_spree, rampage, legendary, shutdown, ace
+	say(title.to_snake_case())
+
+var _voice_ms := -100000   # when the announcer last spoke (Time.get_ticks_msec)
+
+## The announcer says sounds/announcer/<name>. `gap_ms` > 0 skips it if any line was said that recently
+## (so "your teammate has been slain" doesn't talk over "Double Kill").
+func say(name: String, gap_ms := 0) -> void:
+	if Global.sfx == null or Global.autotest:
+		return
+	if gap_ms > 0 and Time.get_ticks_msec() - _voice_ms < gap_ms:
+		return
+	if not _voices.has(name):
+		_voices[name] = announcer_voice(name)
+	if _voices[name] == null:
+		return
+	_voice_ms = Time.get_ticks_msec()
+	Global.sfx.streams["voice_" + name] = _voices[name]
+	Global.sfx.play("voice_" + name, null, 2.0, 0.0, 0)
+
+## Say a line after `delay` seconds. With gap_ms 0 it waits for a line said just before (like
+## "First Blood") to finish instead of talking over it; with gap_ms > 0 it is skipped instead.
+func _say_later(name: String, gap_ms := 0, delay := 0.0) -> void:
+	if Global.sfx == null or Global.autotest:
+		return
+	if delay > 0.0:
+		await get_tree().create_timer(delay).timeout
+	if gap_ms == 0:
+		var left := 1700 - (Time.get_ticks_msec() - _voice_ms)
+		if left > 0:
+			await get_tree().create_timer(left / 1000.0).timeout
+	if is_inside_tree():
+		say(name, gap_ms)
+
+## A voice line from sounds/announcer/<name>.mp3|ogg|wav (imported, so it also works in the
+## exported game), or null when there is no such file.
+static func announcer_voice(name: String) -> AudioStream:
+	for ext in ["mp3", "ogg", "wav"]:
+		var p := "res://sounds/announcer/%s.%s" % [name, ext]
+		if ResourceLoader.exists(p):
+			return load(p)
+	return null
+
+## v1.5 (user): the announcer says "Outplay. Outbuild. Outlast. Fight for the Realm!" at the start
+## of every match (not Test Mode). The line is sounds/announcer/match_start.mp3|ogg|wav; swap the
+## file to change it. Waits for the loading screen to fade first.
+func _match_start_voice() -> void:
+	if Global.sfx == null or Global.autotest or announcer_voice("match_start") == null:
+		return
+	await get_tree().create_timer(1.6).timeout
+	if not is_inside_tree():
+		return
+	say("match_start")
+	if hud:
+		hud.announce("Outplay. Outbuild. Outlast. Fight for the Realm!", Color(1, 0.85, 0.4), 4.5)
 
 func announce_all(text: String, c: Color) -> void:
 	if hud:
@@ -917,6 +985,7 @@ func _end_game(win_team: int) -> void:
 	fx.blast(cores[1 - win_team].flat_pos(), 12.0, Color(1, 1, 1))
 	hud.show_end(win_team == player.team)
 	Global.sound("victory" if win_team == player.team else "defeat", null, 0.0, 0.0)
+	_say_later("victory" if win_team == player.team else "defeated", 0, 0.9)
 	if Global.autotest:
 		print("[autotest] GAME OVER at %s - winner %s - kills %d:%d - towers %d:%d" % [_clock(), Global.team_name(win_team), team_kills[0], team_kills[1], team_towers[0], team_towers[1]])
 		_print_heroes()
