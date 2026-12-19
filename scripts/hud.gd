@@ -159,6 +159,8 @@ func announce(text: String, c: Color, dur: float) -> void:
 
 func feed(text: String, c: Color) -> void:
 	feed_list.append({"text": text, "color": c, "t": 10.0})
+	if Global.autotest and "--write-movie" in OS.get_cmdline_args():
+		print("[feed] %.1f %s" % [game.time, text])   # recording a video: timestamps to find the fights
 	if feed_list.size() > 6:
 		feed_list.remove_at(0)
 

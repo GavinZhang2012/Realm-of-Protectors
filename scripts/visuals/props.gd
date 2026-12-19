@@ -16,6 +16,10 @@ static func unit_material() -> ShaderMaterial:
 		var m := ShaderMaterial.new()
 		m.shader = load("res://shaders/unit.gdshader")
 		m.set_shader_parameter("rim_strength", 0.45)   # v1.0: units pop a little more from the ground
+		if Global.quality >= 1:
+			var ol := ShaderMaterial.new()          # v1.5.3: cartoon outline (Medium and High graphics)
+			ol.shader = load("res://shaders/outline.gdshader")
+			m.next_pass = ol
 		return m)
 
 static func prop_material() -> ShaderMaterial:

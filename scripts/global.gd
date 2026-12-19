@@ -380,6 +380,8 @@ func _fit_window() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot=") or a.begins_with("--menushot=") or a.begins_with("--wallpaper=") or a == "--uitest":
 			return   # screenshots and tests ask for an exact size (--resolution)
+	if "--write-movie" in OS.get_cmdline_args():
+		return   # recording a video (Godot Movie Maker) at an exact --resolution
 	var scr := DisplayServer.window_get_current_screen()
 	var r := DisplayServer.screen_get_usable_rect(scr)
 	var title_bar := 40

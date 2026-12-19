@@ -7,6 +7,7 @@ extends RefCounted
 var verts := PackedVector3Array()
 var norms := PackedVector3Array()
 var cols := PackedColorArray()
+var snorms := PackedFloat32Array()   # v1.5.3: smoothed normals (CUSTOM0) so outlines stay closed on boxes
 
 static func hash3(p: Vector3) -> float:
 	var h := sin(p.x * 12.9898 + p.y * 78.233 + p.z * 37.719) * 43758.5453
@@ -60,6 +61,12 @@ func add(mesh: Mesh, xf: Transform3D, c: Color, flat := false, emissive := 0.0, 
 			tc[i] = lc.lerp(lt, clampf((v[i].y - ymin) / maxf(0.0001, ymax - ymin), 0.0, 1.0))
 		else:
 			tc[i] = lc
+	# v1.5.3: one smoothed normal per corner of this part (faces of a box share their corners),
+	# used by the outline shader so the outline shell has no gaps or floating slabs
+	var smooth := {}
+	for i in v.size():
+		var key2 := v[i].snapped(Vector3.ONE * 0.0005)
+		smooth[key2] = smooth.get(key2, Vector3.ZERO) + (nb * n[i]).normalized()
 	var count := idx.size() if idx.size() > 0 else v.size()
 	for t in range(0, count - 2, 3):
 		var i0 := idx[t] if idx.size() > 0 else t
@@ -97,6 +104,10 @@ func add(mesh: Mesh, xf: Transform3D, c: Color, flat := false, emissive := 0.0, 
 		verts.append(a)
 		verts.append(b)
 		verts.append(cc)
+		for si in [i0, i1, i2]:
+			var sn: Vector3 = smooth[v[si].snapped(Vector3.ONE * 0.0005)]
+			sn = sn.normalized() if sn.length_squared() > 1e-8 else (nb * n[si]).normalized()
+			snorms.append_array([sn.x, sn.y, sn.z, 0.0])
 		cols.append(tc[i0])
 		cols.append(tc[i1])
 		cols.append(tc[i2])
@@ -108,6 +119,7 @@ func add_tri(a: Vector3, b: Vector3, c: Vector3, ca: Color, cb: Color, cc: Color
 	verts.append(c)
 	for col in [ca, cb, cc]:
 		cols.append((col as Color).srgb_to_linear())
+		snorms.append_array([n.x, n.y, n.z, 0.0])
 	norms.append(n)
 	norms.append(n)
 	norms.append(n)
@@ -124,5 +136,7 @@ func commit() -> ArrayMesh:
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_NORMAL] = norms
 	arrays[Mesh.ARRAY_COLOR] = cols
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	arrays[Mesh.ARRAY_CUSTOM0] = snorms
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {},
+		Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
 	return m

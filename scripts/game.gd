@@ -995,6 +995,8 @@ func _end_game(win_team: int) -> void:
 		get_viewport().get_texture().get_image().save_png(Global.endshot)
 		get_tree().quit()
 	elif Global.autotest:
+		if "--write-movie" in OS.get_cmdline_args():
+			await get_tree().create_timer(6.0).timeout   # recording a video: keep the Core blast and the end screen
 		get_tree().quit()
 
 func _clock() -> String:

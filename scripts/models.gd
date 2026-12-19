@@ -221,8 +221,8 @@ static func _build_rig(pd: Dictionary, team: int, skin: Dictionary) -> Dictionar
 	part(body, box(Vector3(0.82 * b, 1.4, 0.05)), tc.darkened(0.4), Vector3(0, 1.32, -0.44 * b), Vector3(-9, 0, 0))
 	part(body, sphere(0.3 * (1.1 if b > 1.0 else 1.0), 16), face, Vector3(0, 2.25, 0))
 	for sx in [-1.0, 1.0]:
-		part(body, sphere(0.058, 8), Color(0.08, 0.08, 0.1), Vector3(sx * 0.11, 2.3, 0.265))
-		part(body, sphere(0.02, 6), Color(1, 1, 1), Vector3(sx * 0.11 + 0.02, 2.32, 0.31), Vector3.ZERO, 1.0)
+		part(body, sphere(0.07, 8), Color(0.08, 0.08, 0.1), Vector3(sx * 0.115, 2.3, 0.262), Vector3.ZERO, 0.0, Vector3(1, 1.25, 1))
+		part(body, sphere(0.025, 6), Color(1, 1, 1), Vector3(sx * 0.115 + 0.022, 2.33, 0.318), Vector3.ZERO, 1.0)
 	# arms and hands
 	var hand := face if style != "tank" else c.darkened(0.3)
 	part(arm_l, capsule(0.13 * b, 0.9), c.darkened(0.15), Vector3(-0.56 * b, 1.45, 0.1), Vector3(20, 0, 15))
@@ -451,6 +451,7 @@ static func _build_rig(pd: Dictionary, team: int, skin: Dictionary) -> Dictionar
 				part(body, gem(0.08), acc, Vector3(-0.2 + k * 0.13, 2.65 + (k % 2) * 0.08, -0.25), Vector3(0, 0, 30 * k), 1.5, Vector3(1.6, 0.6, 1))
 			tips["Muzzle"] = ["ArmL", Vector3(-0.72, 1.5, 0.6), Vector3(-0.72, 1.5, 0.35)]
 	_skin_extras(extra, b, c, acc, body, arm_l, arm_r, spin, pivots)
+	_chibi_head(body)
 	# merge every group into one mesh around its pivot
 	var data := {"tips": tips}
 	for n in g:
@@ -477,6 +478,22 @@ static func _build_rig(pd: Dictionary, team: int, skin: Dictionary) -> Dictionar
 		data[n + "_pos"] = off
 		node.free()
 	return data
+
+## v1.5.3: chibi proportions. The head and everything on it (eyes, mask, hood, hat, horns, crown)
+## grow together around the neck, so a hat still sits on the head. Parts out to the side
+## (wings, banners, quivers) are left alone.
+const HEAD_SCALE := 1.28
+const NECK := Vector3(0, 2.0, 0)
+
+static func _chibi_head(body: Node3D) -> void:
+	for ch in body.get_children():
+		if not ch is MeshInstance3D:
+			continue
+		var mi: MeshInstance3D = ch
+		if mi.position.y <= NECK.y or Vector2(mi.position.x, mi.position.z).length() > 0.75:
+			continue
+		mi.position = NECK + (mi.position - NECK) * HEAD_SCALE
+		mi.scale *= HEAD_SCALE
 
 ## Themed parts each skin adds on top of the recolour.
 static func _skin_extras(extra: String, b: float, c: Color, acc: Color, body: Node3D, arm_l: Node3D, arm_r: Node3D, spin: Node3D, pivots: Dictionary) -> void:
