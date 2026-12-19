@@ -244,6 +244,14 @@ func _main_screen() -> void:
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_theme_constant_override("separation", 16)
 	screen_root.add_child(v)
+	# v1.5 (user): the game's logo (winged shield, cut from icon.webp into images/logo_emblem.png)
+	var logo := TextureRect.new()
+	logo.texture = load("res://images/logo_emblem.png")
+	logo.custom_minimum_size = Vector2(190, 190)
+	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(logo)
 	v.add_child(_heading("REALM OF PROTECTORS", 76))
 	v.add_child(_label("A 3D MOBA  -  4 vs 4  -  three lanes and a jungle", 20, Color(0.86, 0.9, 1.0)))
 	var spacer := Control.new()
@@ -279,7 +287,7 @@ func _missions_panel() -> Control:
 	var p := PanelContainer.new()
 	p.add_theme_stylebox_override("panel", UITheme.box(Color(0.05, 0.06, 0.09, 0.86), UITheme.GOLD.darkened(0.2), 10, 2, 16.0))
 	p.size_flags_horizontal = Control.SIZE_SHRINK_END
-	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	p.size_flags_vertical = Control.SIZE_SHRINK_END   # bottom-right, clear of the logo + title
 	p.custom_minimum_size = Vector2(380, 0)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
