@@ -1,5 +1,5 @@
 # Realm of Protectors
-[Download the latest release](https://github.com/GavinZhang2012/Realm-of-Protectors/releases/tag/1.5.0)
+[Download the latest release](https://github.com/GavinZhang2012/Realm-of-Protectors/releases/latest)
 
 A 3D PC MOBA made with **Godot 4.8**. Matches are 4 vs 4, with three lanes and a jungle. In single player, the other 7 Protectors are bots.
 
