@@ -386,7 +386,8 @@ func take_damage(amount: float, dtype: String, source, show_number := true) -> f
 	if source != null and is_instance_valid(source) and source.kind == "hero":
 		dmg *= source.passive_mult(self)
 	# v0.9 role curve on the receiving side (Vanguards shrug off damage, late Rangers are fragile)
-	if kind == "hero" and source != null:
+	# v1.5.2: but not against towers - a Vanguard's role toughness doesn't help under a tower
+	if kind == "hero" and source != null and not (is_instance_valid(source) and source.structure):
 		dmg *= defense_mult()
 	# v0.6: minions hit Protectors softer and fall faster to them (towers unchanged)
 	if source != null and is_instance_valid(source):

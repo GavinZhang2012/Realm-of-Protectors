@@ -31,7 +31,8 @@ func init_structure(g, t: int, kind_name: String, lane_name: String, tier_n: int
 		max_hp = [0.0, 1900.0, 2300.0, 2700.0][tier]
 		armor = 40.0
 		mr = 40.0
-		ad = 150.0 + 15.0 * tier
+		ad = 175.0 + 20.0 * tier   # v1.5.2 (user): towers hit harder (was 150 + 15 per tier)
+		armor_pen = 0.4            # v1.5.2: tower shots ignore 40% of armor, so tanks can't shrug them off
 		attack_range = 11.5
 		base_as = 0.85
 		ranged = true
@@ -52,16 +53,19 @@ func attack_bonus(t) -> float:
 		# towers shred minions: about 3 shots for a melee minion
 		return t.max_hp * (0.45 if t.mtype != "cannon" else 0.16) - get_ad()
 	if t.kind == "hero":
+		# v1.5.2 (user): every shot in a row on the same Protector hits 40% harder than the first
+		# (up to +240% on the 7th), so staying under a tower gets deadly fast.
 		if streak_target == t:
-			streak = mini(streak + 1, 4)
+			streak = mini(streak + 1, 6)
 		else:
 			streak_target = t
 			streak = 0
 		var mins: float = game.time / 60.0
 		var late := maxf(0.0, mins - 6.0)
-		# v1.2: towers hit much harder in the late game: a steeper damage slope after 6:00, plus a
-		# share of the target's max health (up to 8%) so high-health tanks can't sit under them.
-		return get_ad() * 0.25 * streak + mins * 12.0 + late * 25.0 + t.max_hp * minf(0.08, late * 0.016)
+		# v1.2: towers hit much harder in the late game: a steeper damage slope after 6:00.
+		# v1.5.2: plus a share of the target's max health from 3:00 (1.5% per minute, up to 10%),
+		# so high-health Vanguards can't walk through towers in the mid and late game.
+		return get_ad() * 0.4 * streak + mins * 12.0 + late * 25.0 + t.max_hp * minf(0.10, maxf(0.0, mins - 3.0) * 0.015)
 	return 0.0
 
 func update(delta: float) -> void:

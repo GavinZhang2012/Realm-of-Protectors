@@ -77,6 +77,6 @@ This is version 1.5 and I'm still working on it. If you find a bug or have an id
 
 ## Upload checklist (itch.io)
 1. Make an account at itch.io, then **Dashboard > Create new project**.
-2. Paste the text above. Upload `RealmOfProtectors-1.5.1-windows.zip` and tick **Windows** next to it.
+2. Paste the text above. Upload `RealmOfProtectors-1.5.2-windows.zip` and tick **Windows** next to it.
 3. Add a cover image (630x500) and 3-5 screenshots (F12 in the game saves one).
 4. Visibility: start with **Draft** or **Restricted** to test the download yourself, then **Public**.

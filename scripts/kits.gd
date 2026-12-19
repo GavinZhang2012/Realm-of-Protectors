@@ -279,7 +279,7 @@ static func attack_bonus(h, t) -> float:
 		"corsa":
 			if h.kit.get("wave", false):
 				h.kit["wave"] = false
-				extra += 30.0 + 6.0 * h.level + 0.3 * h.get_ad()
+				extra += 22.0 + 5.0 * h.level + 0.25 * h.get_ad()   # v1.5.2: was 30 + 6/lvl + 30% AD
 				var dmg: float = extra * h.dmg_mult
 				for e in g.enemies_in_radius(t.flat_pos(), 3.0, h.team):
 					if e != t:
