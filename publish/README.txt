@@ -1,4 +1,4 @@
-REALM OF PROTECTORS  -  version 1.5.0
+REALM OF PROTECTORS  -  version 1.5.3
 =====================================
 
 A 3D MOBA for Windows. 4 vs 4, three lanes and a jungle.
