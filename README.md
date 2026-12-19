@@ -19,7 +19,7 @@ Roles: **Vanguard** (top), **Arcanist** (mid), **Stalker** (jungle), **Ranger** 
 ## Publishing (v1.5)
 - Build the player version: install the Godot 4.8 export templates (Editor > Manage Export Templates, or put `windows_release_x86_64.exe` in `%APPDATA%Godotxport_templates.8.stable`), then run
   `godot --headless --export-release "Windows Desktop" export/windows/RealmOfProtectors.exe`.
-- The preset (`export_presets.cfg`) packs everything into one `.exe` with the shield icon and version 1.5.0, and leaves out the `.bat` files, `music/`, `export/` and `publish/`.
+- The preset (`export_presets.cfg`) packs everything into one `.exe` with the winged-shield icon and version 1.5.1, and leaves out the `.bat` files, `music/`, `export/` and `publish/`.
 - Zip `RealmOfProtectors.exe` with `publish/README.txt` (use `tar -a -c -f name.zip folder` so the paths work everywhere). Store page text and an upload checklist are in `publish/store_page.md`.
 - The released game starts fullscreen (F11 or Settings > Display switches), has a small Quit button, and ignores `--admin`.
 
