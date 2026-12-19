@@ -1,10 +1,14 @@
 extends Control
-## Main menu: title screen -> pick role -> pick Protector -> difficulty -> start.
+## Main menu: title screen -> PLAY (Training / Normal / Ranked) -> lane + Protector -> start.
 ## Behind the menu a slowly orbiting camera shows the Azure base, built with the real world builder.
 
 var screen_root: Control
-var role_buttons: Dictionary = {}
-var protector_box: HBoxContainer
+var role_buttons: Dictionary = {}     # lane buttons in the picker's sidebar
+var hero_grid: GridContainer          # the chosen lane's Protectors
+var pick_mode := "normal"             # what the picker is for: normal, ranked or training
+var pick_name: Label
+var pick_sub: Label
+var pick_rating: RatingView
 var detail_label: RichTextLabel
 var selected_role: String = ""
 var selected_protector: String = ""
@@ -59,6 +63,11 @@ func _ready() -> void:
 				_loadout_screen()
 			elif "--loading" in OS.get_cmdline_user_args():
 				LoadingScreen.open(get_tree(), Protectors.pick_lineup(Global.player_protector, Global.player_role, "--lp" in OS.get_cmdline_user_args()), "Test Mode  -  practice on dummies" if "--lp" in OS.get_cmdline_user_args() else "Single Player vs Bots  -  4 vs 4  -  Normal")
+			elif "--modes" in OS.get_cmdline_user_args():
+				_play_screen()
+			elif "--ranked" in OS.get_cmdline_user_args():
+				pick_mode = "ranked"
+				_setup_screen()
 			elif "--training" in OS.get_cmdline_user_args():
 				_training_screen()
 			elif "--guides" in OS.get_cmdline_user_args():
@@ -184,6 +193,7 @@ func _process(delta: float) -> void:
 func _clear() -> void:
 	if screen_root:
 		screen_root.queue_free()
+	shop_vp = null   # the 3D preview (Skin Shop / Protector picker) goes with the old screen
 	screen_root = MarginContainer.new()
 	screen_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	for side in ["left", "right", "top", "bottom"]:
@@ -261,7 +271,7 @@ func _main_screen() -> void:
 	# screen and Settings is a tab in Profile.
 	var play := _btn("PLAY", Vector2(380, 66), 28)
 	play.tooltip_text = "Single player: you and 3 bots against 4 bots. Training is in here too."
-	play.pressed.connect(_setup_screen)
+	play.pressed.connect(_play_screen)
 	var prof := _btn("Profile", Vector2(380, 54))
 	prof.tooltip_text = "Your info, match history, honors and settings."
 	prof.pressed.connect(func(): _profile_screen("info"))
@@ -422,8 +432,10 @@ func _training_screen() -> void:
 	who.add_child(rl)
 	strip.add_child(who)
 	var change := _btn("Change", Vector2(120, 40), 16)
-	change.tooltip_text = "Pick another Protector on the Play screen"
-	change.pressed.connect(_setup_screen)
+	change.tooltip_text = "Pick another Protector"
+	change.pressed.connect(func():
+		pick_mode = "training"
+		_setup_screen())
 	strip.add_child(change)
 	var sbox := _inset(strip)
 	sbox.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -449,7 +461,7 @@ func _training_screen() -> void:
 			Global.effects_lab = false
 			_start()))
 	var back := _btn("Back", Vector2(200, 50), 20)
-	back.pressed.connect(_setup_screen)   # v1.5: Training is opened from the Play screen
+	back.pressed.connect(_play_screen)   # v1.5.2: Training is a card on the Play screen
 	var bc := CenterContainer.new()
 	bc.add_child(back)
 	v.add_child(bc)
@@ -614,156 +626,282 @@ func _howto_screen() -> void:
 	v.add_child(c)
 
 # ------------------------------------------------------------------ setup
+# ------------------------------------------------------------------ play: choose a mode (v1.5.2)
+## v1.5.2 (user): PLAY opens this. Left column: Training and Normal. Right column: Ranked.
+func _play_screen() -> void:
+	_clear()
+	Global.music.play("menu")
+	shade.color = Color(0.02, 0.03, 0.06, 0.5)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 18)
+	var outer := _panel(v)
+	outer.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	outer.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	screen_root.add_child(outer)
+	v.add_child(_heading("PLAY", 56))
+	v.add_child(_label("Choose how you want to play. You pick your Protector next.", 18, Color(0.86, 0.9, 1.0)))
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 20)
+	v.add_child(cols)
+	var left := VBoxContainer.new()
+	left.add_theme_constant_override("separation", 20)
+	cols.add_child(left)
+	# Training
+	left.add_child(_mode_card("book,#9cf0a0", "Training", "How to Play, Hero Guides for every Protector and Test Mode on practice dummies.",
+		Color(0.6, 0.95, 0.65), null, "Open", func():
+			Global.ranked = false
+			_training_screen()))
+	# Normal, with the bot difficulty
+	var diffs := HBoxContainer.new()
+	diffs.add_theme_constant_override("separation", 8)
+	var grp := ButtonGroup.new()
+	for i in Global.DIFFICULTY_NAMES.size():
+		var db := _btn(Global.DIFFICULTY_NAMES[i], Vector2(104, 38), 16)
+		db.toggle_mode = true
+		db.button_group = grp
+		db.button_pressed = Global.difficulty == i
+		db.tooltip_text = ["Bots make mistakes and react slowly. Good for learning.", "Bots that farm, trade and gank like real players.", "Bots that dodge, focus targets and punish mistakes."][i]
+		var ii: int = i
+		db.pressed.connect(func(): Global.difficulty = ii)
+		diffs.add_child(db)
+	left.add_child(_mode_card("sword,#ffd27a", "Normal", "You and 3 bots against 4 bots. Pick how good the bots are.",
+		Color(1.0, 0.85, 0.5), diffs, "Play", func():
+			Global.ranked = false
+			pick_mode = "normal"
+			_setup_screen()))
+	# Ranked: its own tall column
+	cols.add_child(_ranked_card())
+	var back := _btn("Back", Vector2(200, 50), 20)
+	back.pressed.connect(_main_screen)
+	var bc := CenterContainer.new()
+	bc.add_child(back)
+	v.add_child(bc)
+
+## A wide card: icon | title, text and an optional extra row | button.
+func _mode_card(glyph: String, title: String, desc: String, col: Color, extra: Control, action: String, fn: Callable) -> Control:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 18)
+	h.custom_minimum_size = Vector2(600, 150)
+	var ic := Control.new()
+	ic.custom_minimum_size = Vector2(92, 92)
+	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ic.draw.connect(func(): Icons.draw_icon(ic, "glyph:" + glyph, Rect2(Vector2.ZERO, Vector2(92, 92)), Color(0.16, 0.17, 0.24)))
+	h.add_child(ic)
+	var mid := VBoxContainer.new()
+	mid.add_theme_constant_override("separation", 8)
+	mid.alignment = BoxContainer.ALIGNMENT_CENTER
+	mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var t := UITheme.title(title, 34, col)
+	mid.add_child(t)
+	var d := _label(desc, 16, Color(0.86, 0.9, 1.0))
+	d.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	d.custom_minimum_size = Vector2(300, 0)
+	mid.add_child(d)
+	if extra != null:
+		mid.add_child(extra)
+	h.add_child(mid)
+	var b := _btn(action, Vector2(130, 56), 22)
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	b.pressed.connect(fn)
+	h.add_child(b)
+	return _card_frame(h, col)
+
+func _card_frame(child: Control, col: Color) -> PanelContainer:
+	var card := _inset(child)
+	var sb: StyleBoxFlat = card.get_theme_stylebox("panel").duplicate()
+	sb.border_color = Color(col.r, col.g, col.b, 0.5)
+	sb.set_border_width_all(2)
+	sb.set_content_margin_all(18)
+	card.add_theme_stylebox_override("panel", sb)
+	return card
+
+func _ranked_card() -> Control:
+	var col := Records.rank_color()
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.custom_minimum_size = Vector2(380, 0)
+	var ic := Control.new()
+	ic.custom_minimum_size = Vector2(120, 120)
+	ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ic.draw.connect(func(): Icons.draw_icon(ic, "glyph:star,#" + col.to_html(false), Rect2(Vector2.ZERO, Vector2(120, 120)), Color(0.16, 0.17, 0.24)))
+	v.add_child(ic)
+	v.add_child(UITheme.title("Ranked", 44, UITheme.GOLD_BRIGHT))
+	var rk := _label(Records.rank_text(), 26, col)
+	v.add_child(rk)
+	var d := _label("Win to earn stars and climb from Bronze to Mythic. The bots get harder as you rank up (now: %s bots)." % Global.DIFFICULTY_NAMES[Records.ranked_difficulty()], 16, Color(0.86, 0.9, 1.0))
+	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	d.custom_minimum_size = Vector2(340, 0)
+	v.add_child(d)
+	var b := _btn("Play Ranked", Vector2(260, 60), 24)
+	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	b.pressed.connect(func():
+		Global.ranked = true
+		pick_mode = "ranked"
+		_setup_screen())
+	v.add_child(b)
+	var card := _card_frame(v, col)
+	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	return card
+
+# ------------------------------------------------------------------ pick your Protector (v1.5.2)
+## v1.5.2 (user): lanes in a left sidebar, then that lane's Protectors, then the chosen Protector's
+## body in 3D with their skills, skin and a Loadout button. `pick_mode` is normal, ranked or training.
 func _setup_screen() -> void:
 	_clear()
-	# v1.5: laid out to always fit the window (1600x900 and up): the description scrolls in its own
-	# box next to the loadout and skin, so nothing runs off the bottom or the right any more.
+	if pick_mode == "training":
+		Global.music.play("training")
+	shade.color = Color(0.02, 0.03, 0.06, 0.5)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
-	shade.color = Color(0.02, 0.03, 0.06, 0.45)
+	v.add_theme_constant_override("separation", 12)
 	screen_root.add_child(_panel(v))
-	v.add_child(_heading("1. Choose your role", 26))
-	var roles := HBoxContainer.new()
-	roles.alignment = BoxContainer.ALIGNMENT_CENTER
-	roles.add_theme_constant_override("separation", 14)
-	v.add_child(roles)
+	# top: what you are picking for
+	var head := "Choose your Protector"
+	var sub := ""
+	match pick_mode:
+		"ranked":
+			head = "Ranked  -  choose your Protector"
+			sub = "%s  -  %s bots" % [Records.rank_text(), Global.DIFFICULTY_NAMES[Records.ranked_difficulty()]]
+		"training":
+			head = "Training  -  choose your Protector"
+			sub = "Hero Guides and Test Mode will use this Protector"
+		_:
+			head = "Normal match  -  choose your Protector"
+			sub = "You and 3 bots vs 4 bots  -  %s bots" % Global.DIFFICULTY_NAMES[clampi(Global.difficulty, 0, 2)]
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 18)
+	v.add_child(top)
+	var ht := UITheme.title(head, 34, UITheme.GOLD_BRIGHT)
+	top.add_child(ht)
+	var sl := _label(sub, 17, Color(0.78, 0.84, 0.95))
+	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top.add_child(sl)
+	var body := HBoxContainer.new()
+	body.add_theme_constant_override("separation", 14)
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(body)
+	# 1. lanes
+	var lanes := VBoxContainer.new()
+	lanes.add_theme_constant_override("separation", 10)
+	lanes.custom_minimum_size = Vector2(220, 0)
+	lanes.add_child(_side_title("Lanes"))
 	role_buttons.clear()
+	var lane_glyph := {"vanguard": "shield,#ffb27a", "arcanist": "orb,#c9a2ff", "stalker": "claw,#9cf0a0", "ranger": "bow,#ffd27a"}
 	for r in Global.ROLES:
-		var info: Dictionary = Global.ROLE_INFO[r]
-		var b := _btn("%s\n%s" % [info["name"], info["lane_name"]], Vector2(270, 60), 18)
-		b.toggle_mode = true
-		b.tooltip_text = info["desc"]
-		var rr: String = r
-		b.pressed.connect(func(): _pick_role(rr))
-		roles.add_child(b)
-		role_buttons[r] = b
-	v.add_child(_heading("2. Choose your Protector", 26))
-	protector_box = HBoxContainer.new()
-	protector_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	protector_box.add_theme_constant_override("separation", 12)
-	protector_box.custom_minimum_size = Vector2(0, 88)
-	v.add_child(protector_box)
+		var lb := _lane_button(r, lane_glyph[r])
+		lanes.add_child(lb)
+		role_buttons[r] = lb
+	body.add_child(_inset(lanes))
+	# 2. that lane's Protectors
+	var pv := VBoxContainer.new()
+	pv.add_theme_constant_override("separation", 10)
+	pv.add_child(_side_title("Protectors"))
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.custom_minimum_size = Vector2(318, 0)
+	pv.add_child(sc)
+	hero_grid = GridContainer.new()
+	hero_grid.columns = 2
+	hero_grid.add_theme_constant_override("h_separation", 10)
+	hero_grid.add_theme_constant_override("v_separation", 10)
+	sc.add_child(hero_grid)
+	body.add_child(_inset(pv))
+	# 3. the Protector: name, 3D body, skills
+	var center := VBoxContainer.new()
+	center.add_theme_constant_override("separation", 6)
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_child(center)
+	pick_name = UITheme.title("", 40, UITheme.GOLD_BRIGHT)
+	pick_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	center.add_child(pick_name)
+	pick_sub = _label("", 17, Color(0.8, 0.85, 0.95))
+	center.add_child(pick_sub)
+	var svc := SubViewportContainer.new()
+	svc.stretch = true
+	svc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	svc.custom_minimum_size = Vector2(380, 300)
+	center.add_child(svc)
+	shop_vp = SubViewport.new()
+	shop_vp.own_world_3d = true
+	shop_vp.transparent_bg = true
+	shop_vp.msaa_3d = Viewport.MSAA_4X
+	svc.add_child(shop_vp)
+	_build_preview_stage()
 	ability_row = HBoxContainer.new()
 	ability_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	ability_row.add_theme_constant_override("separation", 26)
-	v.add_child(ability_row)
-	# description (scrolls) | loadout + skin
-	var mid := HBoxContainer.new()
-	mid.add_theme_constant_override("separation", 14)
-	mid.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	mid.custom_minimum_size = Vector2(0, 150)
-	v.add_child(mid)
+	ability_row.add_theme_constant_override("separation", 18)
+	center.add_child(ability_row)
+	# 4. about, ratings, loadout and skin
+	var right := VBoxContainer.new()
+	right.add_theme_constant_override("separation", 10)
+	right.custom_minimum_size = Vector2(370, 0)
+	body.add_child(right)
 	detail_label = RichTextLabel.new()
 	detail_label.bbcode_enabled = true
 	detail_label.scroll_active = true
-	detail_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	detail_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	detail_label.add_theme_font_size_override("normal_font_size", 16)
-	detail_label.add_theme_font_size_override("bold_font_size", 16)
-	var dbox := _inset(detail_label)
-	dbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	mid.add_child(dbox)
+	detail_label.add_theme_font_size_override("normal_font_size", 15)
+	detail_label.add_theme_font_size_override("bold_font_size", 15)
+	right.add_child(_inset(detail_label))
+	pick_rating = RatingView.new()
+	pick_rating.custom_minimum_size = Vector2(305, 112)
+	pick_rating.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	right.add_child(pick_rating)
 	skin_row = VBoxContainer.new()
-	skin_row.add_theme_constant_override("separation", 12)
-	skin_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	var side := _inset(skin_row)
-	side.custom_minimum_size = Vector2(560, 0)
-	mid.add_child(side)
-	var opts := HBoxContainer.new()
-	opts.alignment = BoxContainer.ALIGNMENT_CENTER
-	opts.add_theme_constant_override("separation", 22)
-	v.add_child(opts)
-	var dl := Label.new()
-	dl.text = "Match:"
-	dl.add_theme_font_size_override("font_size", 18)
-	opts.add_child(dl)
-	var diff := OptionButton.new()
-	for i in Global.DIFFICULTY_NAMES.size():
-		diff.add_item("Casual - " + Global.DIFFICULTY_NAMES[i] + " bots", i)
-	diff.add_item("Ranked - " + Records.rank_text(), 3)
-	diff.selected = 3 if Global.ranked else Global.difficulty
-	diff.custom_minimum_size = Vector2(250, 40)
-	diff.tooltip_text = "Ranked: win to earn stars and climb from Bronze to Mythic. The bots get harder as you rank up."
-	diff.item_selected.connect(func(i):
-		Global.ranked = i == 3
-		if i < 3:
-			Global.difficulty = i)
-	opts.add_child(diff)
-	var al := CheckBox.new()
-	al.text = "Auto-level my abilities"
-	al.button_pressed = Global.auto_level
-	al.toggled.connect(func(on): Global.auto_level = on)
-	opts.add_child(al)
-	var ab := CheckBox.new()
-	ab.text = "Auto-buy my build"
-	ab.button_pressed = Global.auto_buy
-	ab.toggled.connect(func(on): Global.auto_buy = on)
-	opts.add_child(ab)
-	var sr := CheckBox.new()
-	sr.text = "Show my attack range"
-	sr.tooltip_text = "A ring under your Protector: enemies inside it can be hit by your basic attack."
-	sr.button_pressed = Global.show_range
-	sr.toggled.connect(func(on):
-		Global.show_range = on
-		Global.save_settings())
-	opts.add_child(sr)
-	var ql := Label.new()
-	ql.text = "Graphics:"
-	ql.add_theme_font_size_override("font_size", 18)
-	opts.add_child(ql)
+	skin_row.add_theme_constant_override("separation", 10)
+	var sbox := _inset(skin_row)
+	sbox.size_flags_vertical = Control.SIZE_SHRINK_END
+	right.add_child(sbox)
+	# bottom: back, options, start
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 18)
+	v.add_child(row)
+	var back := _btn("Back", Vector2(160, 54), 20)
+	back.pressed.connect(func():
+		shop_vp = null
+		if pick_mode == "training":
+			_training_screen()
+		else:
+			_play_screen())
+	row.add_child(back)
+	for o in [["Auto-level my abilities", "auto_level", ""], ["Auto-buy my build", "auto_buy", ""], ["Show my attack range", "show_range", "A ring under your Protector: enemies inside it can be hit by your basic attack."]]:
+		var cb := CheckBox.new()
+		cb.text = o[0]
+		cb.add_theme_font_size_override("font_size", 15)
+		cb.tooltip_text = o[2]
+		cb.button_pressed = bool(Global.get(o[1]))
+		var key: String = o[1]
+		cb.toggled.connect(func(on):
+			Global.set(key, on)
+			if key == "show_range":
+				Global.save_settings())
+		row.add_child(cb)
+	var ql := _label("Graphics:", 15, Color(0.86, 0.9, 1.0))
+	row.add_child(ql)
 	var qual := OptionButton.new()
 	for i in Global.QUALITY_NAMES.size():
 		qual.add_item(Global.QUALITY_NAMES[i], i)
 	qual.selected = Global.quality
-	qual.custom_minimum_size = Vector2(200, 40)
+	qual.custom_minimum_size = Vector2(150, 40)
 	qual.tooltip_text = "Low is fastest on slow PCs. High adds shadows, glow, grass and particles."
 	qual.item_selected.connect(func(i):
 		Global.set_quality(i)
 		Global.save_settings())
-	opts.add_child(qual)
-	# (v1.5: the Sound slider lives in Settings, so this row fits the screen)
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 20)
-	v.add_child(row)
-	var back := _btn("Back", Vector2(180, 56), 20)
-	back.pressed.connect(_main_screen)
-	row.add_child(back)
-	# v1.5 (user): Training lives on the Play screen (How to Play, Hero Guides, Test Mode)
-	var train := _btn("TRAINING", Vector2(200, 56), 20)
-	train.tooltip_text = "How to Play, Hero Guides for every Protector, and Test Mode."
-	train.pressed.connect(func():
+	row.add_child(qual)
+	var start := _btn("USE THIS PROTECTOR" if pick_mode == "training" else "START MATCH", Vector2(300, 58), 24)
+	start.pressed.connect(func():
+		shop_vp = null
 		Global.player_role = selected_role
 		Global.player_protector = selected_protector
-		_training_screen())
-	row.add_child(train)
-	var test := _btn("TEST MODE", Vector2(220, 56), 22)
-	test.tooltip_text = "Try your Protector's skills on dummies that cannot move. Change your level, turn off cooldowns, and see your damage."
-	test.pressed.connect(func():
-		Global.practice = true
-		Global.effects_lab = false
-		Global.guide = ""
-		_start())
-	row.add_child(test)
-	var gbtn := _btn("HERO GUIDE", Vector2(200, 56), 20)
-	gbtn.tooltip_text = "Watch this Protector play: every skill, the passive, when they are strong and their best combos."
-	gbtn.pressed.connect(func():
-		Global.practice = true
-		Global.guide = selected_protector
-		_start())
-	row.add_child(gbtn)
-	if Global.admin:
-		var lab := _btn("EFFECTS LAB", Vector2(200, 56), 20)
-		lab.add_theme_color_override("font_color", Color(1.0, 0.6, 0.4))
-		lab.tooltip_text = "Admin: Test Mode at level 15, no cooldowns, every skin unlocked."
-		lab.pressed.connect(func():
-			Global.practice = true
-			Global.guide = ""
-			Global.effects_lab = true
-			_start())
-		row.add_child(lab)
-	var start := _btn("START MATCH", Vector2(360, 56), 26)
-	start.pressed.connect(func():
+		if pick_mode == "training":
+			_training_screen()
+			return
+		Global.ranked = pick_mode == "ranked"
 		Global.practice = false
 		Global.effects_lab = false
 		Global.guide = ""
@@ -772,61 +910,101 @@ func _setup_screen() -> void:
 	var initial: String = Global.player_role if Global.player_role in Global.ROLES else "vanguard"
 	_pick_role(initial)
 
+## A lane in the sidebar: icon, role and lane name.
+func _lane_button(r: String, glyph: String) -> Button:
+	var info: Dictionary = Global.ROLE_INFO[r]
+	var b := _btn("", Vector2(210, 84), 16)
+	b.toggle_mode = true
+	b.tooltip_text = info["desc"]
+	b.pressed.connect(func(): _pick_role(r))
+	var h := HBoxContainer.new()
+	h.set_anchors_preset(Control.PRESET_FULL_RECT)
+	h.offset_left = 12
+	h.add_theme_constant_override("separation", 12)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(h)
+	var ic := IconView.new()
+	ic.key = "glyph:" + glyph
+	ic.bg = Color(0.14, 0.15, 0.21)
+	ic.custom_minimum_size = Vector2(52, 52)
+	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(ic)
+	var tv := VBoxContainer.new()
+	tv.alignment = BoxContainer.ALIGNMENT_CENTER
+	tv.add_theme_constant_override("separation", 0)
+	tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(tv)
+	var n := _label(info["name"], 20, Color(1, 0.9, 0.65))
+	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	tv.add_child(n)
+	var ln := _label(info["lane_name"], 14, Color(0.72, 0.78, 0.9))
+	ln.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	tv.add_child(ln)
+	return b
+
+## A Protector card in the grid: badge, name and difficulty stars (FLEX for a second-role pick).
+func _hero_card(id: String, r: String) -> Button:
+	var pd: Dictionary = Protectors.LIST[id]
+	var b := _btn("", Vector2(146, 124), 16)
+	b.toggle_mode = true
+	b.set_meta("id", id)
+	b.tooltip_text = "%s, %s - difficulty %d/5 (%s)" % [pd["name"], pd["title"], int(pd.get("difficulty", 1)), Protectors.diff_name(id)]
+	b.pressed.connect(func(): _pick_protector(id))
+	var box := VBoxContainer.new()
+	box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 3)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(box)
+	var badge := HeroBadge.make(id, 58)
+	badge.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	box.add_child(badge)
+	box.add_child(_label(pd["name"], 17, Color(1, 0.92, 0.75)))
+	var rv := RatingView.new()
+	rv.compact = true
+	rv.pid = id
+	rv.custom_minimum_size = Vector2(90, 18)
+	rv.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	rv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(rv)
+	if pd["role"] != r:
+		var fl := _label("FLEX", 12, Color(0.45, 0.9, 1.0))
+		fl.position = Vector2(104, 4)
+		b.add_child(fl)
+		b.tooltip_text += "\nFlex pick: usually a %s, here played as a %s" % [Global.ROLE_INFO[pd["role"]]["name"], Global.ROLE_INFO[r]["name"]]
+	return b
+
 func _pick_role(r: String) -> void:
 	selected_role = r
 	for k in role_buttons:
 		role_buttons[k].button_pressed = (k == r)
-	for c in protector_box.get_children():
+	for c in hero_grid.get_children():
+		hero_grid.remove_child(c)
 		c.queue_free()
-	# v1.4: easiest first. v1.5: this role's own Protectors, then flex picks after a divider,
-	# with narrower buttons when there are more than 5 so the row never runs off the screen.
+	# easiest first: this role's own Protectors, then flex picks
 	var ids: Array = Protectors.for_role_sorted(r, true)
 	var flex: Array = Protectors.for_role_sorted(r).filter(func(x): return not x in ids)
 	ids.append_array(flex)
-	var avail: float = get_viewport().get_visible_rect().size.x - 200.0 - 16.0   # panel margins and the divider
-	var bw: float = clampf((avail - 12.0 * ids.size()) / float(ids.size()), 150.0, 290.0)
-	var fs: int = 18 if bw >= 250.0 else 16
 	for id in ids:
-		var pd: Dictionary = Protectors.LIST[id]
-		if id == (flex[0] if not flex.is_empty() else ""):
-			var sep := VSeparator.new()
-			sep.custom_minimum_size = Vector2(4, 80)
-			protector_box.add_child(sep)
-		var b := _btn("%s
-%s
- " % [pd["name"], pd["title"]], Vector2(bw, 88), fs)
-		var rv := RatingView.new()
-		rv.compact = true
-		rv.pid = id
-		rv.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		rv.position = Vector2((bw - 90.0) * 0.5 + 6.0, 66)
-		rv.size = Vector2(90, 18)
-		b.add_child(rv)
-		b.tooltip_text = "%s - difficulty %d/5 (%s)" % [pd["name"], int(pd.get("difficulty", 1)), Protectors.diff_name(id)]
-		if pd["role"] != r:
-			# v1.5: a flex pick (this Protector's main role is another one)
-			var fl := _label("FLEX", 13, Color(0.45, 0.9, 1.0))
-			fl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			fl.position = Vector2(bw - 48.0, 4)
-			b.add_child(fl)
-			b.tooltip_text += "
-Flex pick: usually a %s, here played as a %s" % [Global.ROLE_INFO[pd["role"]]["name"], Global.ROLE_INFO[r]["name"]]
-		b.toggle_mode = true
-		b.set_meta("id", id)
-		var iid: String = id
-		b.pressed.connect(func(): _pick_protector(iid))
-		protector_box.add_child(b)
+		hero_grid.add_child(_hero_card(id, r))
 	var pick: String = Global.player_protector if Global.player_protector in ids else ids[0]
+	if selected_protector in ids:
+		pick = selected_protector
 	_pick_protector(pick)
 
 func _pick_protector(id: String) -> void:
 	selected_protector = id
-	for b in protector_box.get_children():
+	for b in hero_grid.get_children():
 		if b.has_meta("id"):
 			b.button_pressed = (b.get_meta("id") == id)
 	var pd: Dictionary = Protectors.LIST[id]
-	var info: Dictionary = Global.ROLE_INFO[pd["role"]]
-	var txt := "[center][b][font_size=24]%s, %s[/font_size][/b]\n[i]%s[/i]\nRole: %s (%s). %s[/center]\n" % [pd["name"], pd["title"], pd["lore"], info["name"], info["lane_name"], info["desc"]]
+	var info: Dictionary = Global.ROLE_INFO[selected_role]
+	pick_name.text = "%s" % pd["name"]
+	pick_sub.text = "%s  -  %s  -  %s" % [pd["title"], info["name"], Protectors.diff_name(id)]
+	pick_rating.pid = id
+	pick_rating.queue_redraw()
+	var txt := "[i]%s[/i]\n\n" % pd["lore"]
 	var keys := ["1", "2", "3", "4 (ultimate)"]
 	var pas: Dictionary = pd.get("passive", {})
 	if not pas.is_empty():
@@ -834,48 +1012,51 @@ func _pick_protector(id: String) -> void:
 	for i in 4:
 		var a: Dictionary = pd["abilities"][i]
 		txt += "[color=#ffd27f][b]%s - %s[/b][/color]: %s\n" % [keys[i], a["name"], a["desc"]]
-		# v1.4: recast stages and the other stance's version
 		if a.has("stages"):
 			for stg in a["stages"]:
 				txt += "     [color=#8ff0ff]recast - %s[/color]: %s\n" % [stg["name"], stg["desc"]]
 		if a.has("alt"):
 			txt += "     [color=#ff9fc0]%s - %s[/color]: %s\n" % [str(pd.get("stances", ["", "Other stance"])[1]), a["alt"]["name"], a["alt"]["desc"]]
 	detail_label.text = txt
-	# ability icons with names
+	detail_label.scroll_to_line(0)
+	# skill icons under the body
 	for c in ability_row.get_children():
+		ability_row.remove_child(c)
 		c.queue_free()
+	var icons: Array = []
 	if not pas.is_empty():
-		var pc := VBoxContainer.new()
-		pc.add_theme_constant_override("separation", 4)
-		var piv := IconView.new()
-		piv.key = "ab:" + str(pas["name"])
-		piv.bg = pd["accent"].darkened(0.45)
-		piv.custom_minimum_size = Vector2(64, 64)
-		piv.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		piv.tooltip_text = "Passive - %s: %s" % [pas["name"], pas["desc"]]
-		pc.add_child(piv)
-		pc.add_child(_label("Passive  %s" % pas["name"], 14, Color(0.62, 0.88, 1.0)))
-		ability_row.add_child(pc)
+		icons.append(["P", pas, pd["accent"].darkened(0.45), Color(0.62, 0.88, 1.0)])
 	for i in 4:
-		var a2: Dictionary = pd["abilities"][i]
+		icons.append([keys[i].substr(0, 1), pd["abilities"][i], pd["accent"].darkened(0.25), Color(1, 0.88, 0.55)])
+	for ic in icons:
 		var col := VBoxContainer.new()
-		col.add_theme_constant_override("separation", 4)
+		col.add_theme_constant_override("separation", 2)
 		var iv := IconView.new()
-		iv.key = "ab:" + str(a2["name"])
-		iv.bg = pd["accent"].darkened(0.25)
-		iv.custom_minimum_size = Vector2(64, 64)
+		iv.key = "ab:" + str(ic[1]["name"])
+		iv.bg = ic[2]
+		iv.custom_minimum_size = Vector2(56, 56)
 		iv.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		iv.tooltip_text = "%s: %s" % [a2["name"], a2["desc"]]
+		iv.tooltip_text = "%s: %s" % [ic[1]["name"], ic[1]["desc"]]
 		col.add_child(iv)
-		var nl := _label("%s  %s" % [keys[i].substr(0, 1), a2["name"]], 14, Color(1, 0.88, 0.55))
-		col.add_child(nl)
+		col.add_child(_label(ic[0], 14, ic[3]))
 		ability_row.add_child(col)
-	# v1.4: difficulty and ratings
-	var rv := RatingView.new()
-	rv.pid = id
-	rv.custom_minimum_size = Vector2(305, 112)
-	ability_row.add_child(rv)
-	_skin_row_refresh()
+	_skin_row_refresh()   # also rebuilds the 3D body
+
+## The chosen Protector on the turning pedestal, in their equipped skin.
+func _pick_model() -> void:
+	if shop_vp == null or shop_holder == null or not is_instance_valid(shop_holder):
+		return
+	var pd: Dictionary = Protectors.LIST[selected_protector]
+	var sk: Dictionary = Skins.for_hero(selected_protector)
+	var use_skin: bool = not sk.is_empty() and Global.equipped_skin(selected_protector) == sk["id"]
+	for ch in shop_holder.get_children():
+		shop_holder.remove_child(ch)
+		ch.queue_free()
+	shop_model = Models.hero(pd, 0, sk if use_skin else {})
+	shop_model.scale = Vector3.ONE * 1.6
+	shop_holder.add_child(shop_model)
+	_preview_rune(sk["fx"] if use_skin else pd["accent"])
+	shop_t = 0.0
 
 func _start() -> void:
 	if selected_role != "":
@@ -1053,7 +1234,12 @@ func _shop_select(pid: String) -> void:
 	for ch in shop_holder.get_children():
 		if ch is MeshInstance3D:
 			ch.queue_free()
-	var fxc: Color = sk["fx"] if shop_preview_skin else pd["accent"]
+	_preview_rune(sk["fx"] if shop_preview_skin else pd["accent"])
+	shop_t = 0.0
+	_shop_text(pid, pd, sk)
+
+## A glowing rune that turns under the preview pedestal.
+func _preview_rune(fxc: Color) -> void:
 	var q := QuadMesh.new()
 	q.size = Vector2(4.6, 4.6)
 	q.orientation = PlaneMesh.FACE_Y
@@ -1069,8 +1255,8 @@ func _shop_select(pid: String) -> void:
 	rune.material_override = m
 	rune.position = Vector3(0, 0.02, 0)
 	shop_holder.add_child(rune)
-	shop_t = 0.0
-	# text and button
+
+func _shop_text(pid: String, pd: Dictionary, sk: Dictionary) -> void:
 	var owned: bool = Global.owns_skin(sk["id"])
 	var equipped: bool = Global.equipped_skin(pid) == sk["id"]
 	shop_info.text = "[font_size=26][b]%s[/b][/font_size]\n[color=#ffd27f]Skin for %s, %s[/color]\n\n%s\n\n[color=#9fe0ff]Changes:[/color] new colours and armour, themed parts, a glowing aura around your feet, and every ability and weapon trail in the skin's colour.\n\n[b]Price:[/b] %s" % [
@@ -1145,15 +1331,17 @@ func _loadout_summary() -> void:
 			continue
 		var iv := IconView.new()
 		iv.key = k
-		iv.custom_minimum_size = Vector2(40, 40)
+		iv.custom_minimum_size = Vector2(34, 34)
 		iv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		var parts: PackedStringArray = k.split(":")
 		iv.tooltip_text = str(Hero.SPELLS[parts[1]]["name"]) if parts[0] == "spell" else str(Items.LIST[parts[1]]["name"])
 		line.add_child(iv)
-	var e := _btn("Edit", Vector2(80, 40), 16)
+	# v1.5.2: a big Loadout button under the icons
+	var e := _btn("LOADOUT", Vector2(320, 46), 19)
 	e.tooltip_text = "Choose your battle spells and item build for this Protector."
 	e.pressed.connect(_loadout_screen)
-	line.add_child(e)
+	e.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	skin_row.add_child(e)
 
 func _loadout_screen() -> void:
 	Global.player_role = selected_role
@@ -1168,17 +1356,18 @@ func _skin_row_refresh() -> void:
 	for ch in skin_row.get_children():
 		skin_row.remove_child(ch)
 		ch.queue_free()
+	_pick_model()   # v1.5.2: the 3D body shows the skin you just picked
 	_loadout_summary()   # v1.5
 	var sk: Dictionary = Skins.for_hero(selected_protector)
 	if sk.is_empty():
 		return
-	skin_row.add_child(_side_title("Skin"))
+	skin_row.add_child(_side_title("Skin   -   coins: %s" % Global.coins_text()))
 	var sline := HBoxContainer.new()
 	sline.add_theme_constant_override("separation", 10)
 	sline.alignment = BoxContainer.ALIGNMENT_CENTER
 	skin_row.add_child(sline)
 	var cur := Global.equipped_skin(selected_protector)
-	var d := _btn("Default", Vector2(120, 40), 16)
+	var d := _btn("Default", Vector2(110, 40), 15)
 	d.toggle_mode = true
 	d.button_pressed = cur == ""
 	d.pressed.connect(func():
@@ -1186,7 +1375,7 @@ func _skin_row_refresh() -> void:
 		_skin_row_refresh())
 	sline.add_child(d)
 	var owned: bool = Global.owns_skin(sk["id"])
-	var s := _btn(str(sk["name"]) if owned else "%s  (%d coins)" % [sk["name"], sk["price"]], Vector2(220, 40), 16)
+	var s := _btn(str(sk["name"]) if owned else "%s  (%d coins)" % [sk["name"], sk["price"]], Vector2(200, 40), 15)
 	if not owned:
 		s.tooltip_text = "Opens the Skin Shop"
 	s.toggle_mode = true
@@ -1201,8 +1390,6 @@ func _skin_row_refresh() -> void:
 			shop_pid = selected_protector
 			_skins_screen())
 	sline.add_child(s)
-	var c := _label("Coins: %s" % Global.coins_text(), 16, Color(1, 0.85, 0.35))
-	sline.add_child(c)
 
 ## v1.5: small gold label over a section of the side box.
 func _side_title(t: String) -> Label:

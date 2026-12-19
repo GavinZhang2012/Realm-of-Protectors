@@ -10,9 +10,10 @@ Roles: **Vanguard** (top), **Arcanist** (mid), **Stalker** (jungle), **Ranger** 
 - Or open `project.godot` in Godot and press F5.
 
 ## Menus (v1.5)
-- Title screen: four big buttons, **PLAY**, **Profile**, **Skin Shop** and **Quit**, plus the Ranked and Daily Missions panel on the right.
-- **Training** (How to Play, Hero Guides, Test Mode) is a button on the Play screen; **Settings** is a tab in Profile (and Esc in a match).
-- Training shows 3 numbered step cards with icons and a strip with your current Protector (Change goes back to Play). The Play screen opens on Vanguard / Brakka.
+- Title screen: the winged-shield logo, then four big buttons, **PLAY**, **Profile**, **Skin Shop** and **Quit**, with the Ranked and Daily Missions panel bottom-right.
+- **PLAY** (v1.5.2) opens a mode screen: **Training** and **Normal** (with Easy / Normal / Hard bots) in the left column, **Ranked** (your rank and its bot level) in the right column.
+- Normal and Ranked open the Protector picker: lanes in a left sidebar, that lane's Protectors (easiest first, then FLEX picks), the chosen Protector's body turning on a pedestal with their skill icons, then their story, skills, ratings, loadout (with a big **LOADOUT** button) and skin. The bottom bar has the auto-level / auto-buy / attack-range options, Graphics and START MATCH. It opens on Vanguard / Brakka.
+- Training shows 3 numbered step cards (How to Play, Hero Guides, Test Mode) and a strip with your current Protector; Change opens the same picker with a USE THIS PROTECTOR button. **Settings** is a tab in Profile (and Esc in a match).
 - In windowed mode the window sizes itself to 94% of the screen it is on (16:9, centred), so the bottom never falls off a scaled or small screen.
 - Debug: `--menushot=png --gallery=N` shows page N of every Protector in their default look (front) and skin (back); `--gallery-only=iskra` is a close-up.
 
