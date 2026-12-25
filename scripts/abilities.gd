@@ -194,7 +194,7 @@ static func cast(h, slot: int, aim: Vector3, tgt) -> bool:
 				victim = tgt
 			else:
 				# v0.6: the player must aim close to the enemy (bots pass their target directly)
-				victim = g.pick_enemy_near(aim, h.team, 1.6 if h.is_player else 4.0, heroes_only, h, rng)
+				victim = g.pick_enemy_near(aim, h.team, 1.6 if h.is_human else 4.0, heroes_only, h, rng)
 			if victim == null:
 				return false
 			if t == "target":

@@ -16,6 +16,8 @@ var right_held: bool = false
 var hold_t: float = 0.0
 var hovered = null         # enemy under the cursor (outlined by the HUD)
 var aiming: int = -1       # ability slot being aimed (key held), -1 = none
+var _wasd_sent := Vector3.ZERO   # v1.6 online: the last WASD direction sent
+var _wasd_t := 0.0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -34,10 +36,20 @@ func _process(delta: float) -> void:
 	if game.game_over or Global.autotest or _guided():
 		return
 	_update_hover()
-	game.player.wasd_dir = _wasd()
-	if game.player.wasd_dir != Vector3.ZERO:
+	var wd := _wasd()
+	if game.net_match == null:
+		game.player.wasd_dir = wd
+		if wd != Vector3.ZERO:
+			game.player.cancel_recall()
+	else:
+		# v1.6 online: send the WASD direction when it changes (and again while a recall is on)
+		_wasd_t -= delta
+		if wd != _wasd_sent or (wd != Vector3.ZERO and game.player.recall_t > 0.0 and _wasd_t <= 0.0):
+			_wasd_sent = wd
+			_wasd_t = 0.25
+			game.order("wasd", [wd])
+	if wd != Vector3.ZERO:
 		right_held = false
-		game.player.cancel_recall()
 	# holding right mouse keeps updating the move order (like LoL)
 	if right_held and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
 		hold_t -= delta / maxf(0.01, Engine.time_scale)
@@ -47,14 +59,14 @@ func _process(delta: float) -> void:
 			if not game.hud.is_over_ui(mp):
 				if hovered != null:
 					if game.player.target != hovered:
-						game.player.cmd_attack(hovered)
+						game.order("attack", [hovered])
 				else:
 					# only re-path when the cursor really moved (no stutter from constant re-pathing)
 					var g := _mouse_ground()
 					var p: Hero = game.player
 					var last: Vector3 = p.path[p.path.size() - 1] if p.path.size() > 0 else Vector3(1e9, 0, 0)
 					if p.target != null or not p.has_path() or last.distance_to(g) > 0.6:
-						p.cmd_move(g)
+						game.order("move", [g])
 	else:
 		right_held = false
 	game.camera_rig.hold_center = Input.is_key_pressed(Global.binds.get("center", KEY_SPACE))
@@ -106,11 +118,11 @@ func _left_attack(mp: Vector2) -> void:
 				best = e
 		u = best
 	if u != null:
-		p.cmd_attack(u)
+		game.order("attack", [u])
 		game.hud.selected = u
 		game.fx.click_marker(u.flat_pos(), true)
 	else:
-		p.cmd_attack_move(g)
+		game.order("amove", [g])
 		game.fx.click_marker(g, true)
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -155,13 +167,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			if event.button_index == MOUSE_BUTTON_LEFT:
 				game.camera_rig.peek = mm
 			elif event.button_index == MOUSE_BUTTON_RIGHT:
-				p.cmd_move(mm)
+				game.order("move", [mm])
 				game.fx.click_marker(mm, false)
 			return
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			var ls: int = game.hud.levelup_slot_at(mp)
 			if ls != -1:
-				if p.level_ability(ls):
+				if game.order("level", [ls]):
 					game.hud.flash_slot(ls)
 					Global.sound("levelup", null, -8.0, 0.0)
 				return
@@ -174,12 +186,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			attack_move_armed = false
 			var u = game.unit_at_screen(mp, p.team, 10.0)
 			if u != null and not u.invulnerable:
-				p.cmd_attack(u)
+				game.order("attack", [u])
 				game.hud.selected = u
 				game.fx.click_marker(u.flat_pos(), true)
 			else:
 				var g := _mouse_ground()
-				p.cmd_move(g)
+				game.order("move", [g])
 				game.fx.click_marker(g, false)
 				right_held = true
 				hold_t = 0.2
@@ -193,7 +205,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			# v0.8: the key alone levels the skill when you have a point and are out of
 			# combat (or the skill is not learned yet). In a fight it casts; Ctrl+key always levels.
 			if event.ctrl_pressed or (p.can_level(slot) and (p.ability_ranks[slot] == 0 or not _in_combat())):
-				if p.level_ability(slot):
+				if game.order("level", [slot]):
 					game.hud.flash_slot(slot)
 					Global.sound("levelup", null, -8.0, 0.0)
 				elif not event.ctrl_pressed:
@@ -204,20 +216,20 @@ func _unhandled_input(event: InputEvent) -> void:
 		# v1.0: keys come from Settings (Global.binds)
 		match Global.action_of(k):
 			"spell1":
-				p.cmd_spell(0, _spell_aim())
+				game.order("spell", [0, _spell_aim()])
 				return
 			"spell2":
-				p.cmd_spell(1, _spell_aim())
+				game.order("spell", [1, _spell_aim()])
 				return
 			"attack_move":
 				attack_move_armed = true
 				return
 			"stop":
-				p.cmd_stop()
+				game.order("stop")
 				attack_move_armed = false
 				return
 			"recall":
-				p.cmd_recall()
+				game.order("recall")
 				return
 			"shop":
 				game.hud.toggle_shop()
@@ -359,9 +371,9 @@ func _cast(slot: int) -> void:
 	# v1.0: target abilities on an enemy out of range: walk there, then cast (like a normal attack)
 	if a["type"] in ["target", "target_dash", "flurry"] and tgt != null and is_instance_valid(tgt) and not tgt.structure \
 			and (not a.get("heroes_only", false) or tgt.kind == "hero") and p.edge_dist(tgt) > float(a.get("range", 0.0)):
-		p.queue_cast(slot, tgt)
+		game.order("qcast", [slot, tgt])
 		game.fx.click_marker(tgt.flat_pos(), true)
 		return
-	if not p.cmd_cast(slot, aim_point(), tgt):
+	if not game.order("cast", [slot, aim_point(), tgt]):
 		if a["type"] in ["target", "target_dash", "flurry"]:
 			game.hud.announce("Aim it on an enemy", Color(1, 0.7, 0.4), 0.8)

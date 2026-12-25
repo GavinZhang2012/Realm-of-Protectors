@@ -42,6 +42,7 @@ var cc_immune: bool = false
 
 # --- state
 var dead: bool = false
+var net_id: int = 0      # v1.6: set by game.add_unit; online commands name units by it
 var target = null
 var attack_cd: float = 0.0
 var vel: Vector3 = Vector3.ZERO
@@ -517,7 +518,7 @@ func deliver_attack(t) -> void:
 	if t == null or not is_instance_valid(t) or t.dead:
 		return
 	var dmg := get_ad()
-	var is_crit := randf() < crit
+	var is_crit: bool = game.rng.randf() < crit
 	if is_crit:
 		dmg *= crit_mult()
 	dmg += attack_bonus(t)

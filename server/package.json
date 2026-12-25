@@ -1,0 +1,16 @@
+{
+  "name": "realm-of-protectors-server",
+  "version": "1.0.0",
+  "description": "Player IDs, friends, custom rooms and the match relay for Realm of Protectors",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

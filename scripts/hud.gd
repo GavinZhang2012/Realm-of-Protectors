@@ -69,6 +69,7 @@ func _process(delta: float) -> void:
 
 # ================================================================== public API
 var _remind_t: float = 0.0
+var _auto_buy_t := 0.0   # v1.6: online, an auto-buy waits for its turn before trying again
 var _reminded_id: String = ""
 
 ## Don't let the player forget to buy: auto-buy (menu option), or a reminder when an item becomes affordable
@@ -82,7 +83,10 @@ func _item_reminder(rd: float) -> void:
 		_reminded_id = ""
 		return
 	if Global.auto_buy:
-		quick_buy()
+		_auto_buy_t -= rd
+		if game.net_match == null or _auto_buy_t <= 0.0:
+			_auto_buy_t = 0.6
+			quick_buy()
 		return
 	_remind_t -= rd
 	if id != _reminded_id or _remind_t <= 0.0:
@@ -200,7 +204,7 @@ func quick_buy() -> void:
 	var why: String = p.can_buy(id)
 	if why == "":
 		var merged: bool = not p.components_used(id).is_empty()
-		p.buy(id)
+		game.order("buy", [id])
 		announce(("%s completed!" if merged else "Bought %s!") % Items.LIST[id]["name"], Color(1, 0.85, 0.3), 1.6)
 		game.fx.number(p.position + Vector3(0, 4.5, 0), "+ " + Items.LIST[id]["name"], Color(1, 0.85, 0.3))
 		if shop_panel.visible:
@@ -1389,7 +1393,7 @@ func _refresh_detail() -> void:
 		sell.focus_mode = Control.FOCUS_NONE
 		var slot := shop_sel_slot
 		sell.pressed.connect(func():
-			if game.player.sell(slot):
+			if game.order("sell", [slot]):
 				shop_msg.text = "Sold %s." % it["name"]
 			shop_sel_slot = -1
 			_rebuild_shop_items())
@@ -1444,7 +1448,7 @@ func _try_buy(id: String) -> void:
 		shop_msg.text = reason
 		return
 	var parts := p.components_used(id)
-	p.buy(id)
+	game.order("buy", [id])
 	if parts.is_empty():
 		shop_msg.text = "Bought %s!" % Items.LIST[id]["name"]
 	else:
@@ -1530,9 +1534,10 @@ func _build_pause() -> void:
 	surr.custom_minimum_size = Vector2(260, 44)
 	surr.tooltip_text = "After 5:00 your team can vote to give up (3 of 4 votes needed)."
 	surr.pressed.connect(_surrender_vote)
+	surr.visible = not Global.online   # v1.6: no surrender votes online (yet)
 	v.add_child(surr)
 	var quit := Button.new()
-	quit.text = "Quit to Main Menu"
+	quit.text = "Leave Match" if Global.online else "Quit to Main Menu"
 	quit.custom_minimum_size = Vector2(260, 44)
 	quit.pressed.connect(_to_menu)
 	v.add_child(quit)
@@ -1557,7 +1562,7 @@ func toggle_pause() -> void:
 	if game.game_over:
 		return
 	pause_panel.visible = not pause_panel.visible
-	get_tree().paused = pause_panel.visible
+	get_tree().paused = pause_panel.visible and not Global.online   # v1.6: an online match never pauses
 	if pause_panel.visible:
 		pause_panel.reset_size()
 		pause_panel.position = (overlay.size - pause_panel.size) * 0.5
@@ -1565,6 +1570,13 @@ func toggle_pause() -> void:
 func _to_menu() -> void:
 	get_tree().paused = false
 	Engine.time_scale = 1.0
+	if Global.online:
+		# v1.6: leaving in the middle hands your Protector to a bot; after the end you go back to the room
+		if not game.game_over:
+			Global.net.leave_room()
+		Global.online = false
+		if Global.menu_goto != "history":
+			Global.menu_goto = "online"
 	get_tree().change_scene_to_file("res://scenes/menu.tscn")
 
 func show_end(win: bool) -> void:
@@ -1592,7 +1604,7 @@ func show_end(win: bool) -> void:
 		return
 	end_panel.queue_free()
 	var rep := MatchReport.make(m, [
-		["Play Again", func():
+		["Back to Room" if Global.online else "Play Again", func():
 			Global.menu_goto = "replay"
 			_to_menu()],
 		["Match History", func():

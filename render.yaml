@@ -1,0 +1,10 @@
+# Render blueprint: New > Blueprint, pick this repo, and Render builds the online server.
+services:
+  - type: web
+    name: realm-of-protectors
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /

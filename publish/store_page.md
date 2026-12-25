@@ -75,7 +75,11 @@ This is version 1.5 and I'm still working on it. If you find a bug or have an id
 
 ---
 
-## What's new in 1.5.3 (paste as the devlog / update post)
+## What's new in 1.6.0 (paste as the devlog / update post)
+- **Play Online:** add friends with their UID and play together in custom rooms, up to 4 vs 4. Empty places are filled with bots.
+- **Play in your browser:** no download needed.
+
+## What's new in 1.5.3
 
 **A new look for every Protector!**
 - **Cartoon outlines** on Protectors, minions, monsters and towers, so everyone stands out from the map (Medium and High graphics).
@@ -90,6 +94,13 @@ Also in 1.5.2:
 
 ## Upload checklist (itch.io)
 1. Make an account at itch.io, then **Dashboard > Create new project**.
-2. Paste the text above. Upload `RealmOfProtectors-1.5.3-windows.zip` and tick **Windows** next to it.
+2. Paste the text above. Upload `RealmOfProtectors-1.6.0-windows.zip` and tick **Windows** next to it.
 3. Add a cover image (630x500) and 3-5 screenshots (F12 in the game saves one).
 4. Visibility: start with **Draft** or **Restricted** to test the download yourself, then **Public**.
+
+## Browser version (itch.io "play in browser")
+1. On the project's edit page, set **Kind of project** to **HTML**.
+2. Upload `RealmOfProtectors-1.6.0-web.zip` and tick **This file will be played in the browser**. Keep the Windows zip as a download next to it.
+3. **Embed options:** Viewport 1600 x 900, tick **Fullscreen button** and **Click to launch in fullscreen** (best for a MOBA). Leave **SharedArrayBuffer support** off; the game doesn't need it.
+4. Add to the description: *"Play in your browser, or download the Windows version for the best performance."*
+5. Open the page in Draft and play one match yourself before going Public. The first load downloads about 13 MB.

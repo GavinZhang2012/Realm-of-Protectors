@@ -990,6 +990,7 @@ func _iskra_checks() -> void:
 	var again: bool = h.kit.has("perch")
 	# a human player can't walk off the wall, and a stun doesn't knock him off it either
 	h.is_player = true
+	h.is_human = true
 	var was_dummy: bool = h.dummy
 	h.dummy = false
 	var p0: Vector3 = h.flat_pos()
@@ -1014,6 +1015,7 @@ func _iskra_checks() -> void:
 	var slides: bool = h.kit.has("perch") and best_moved > 0.5
 	print("[passivetest] info: Iskra slid %.1f m along the wall" % best_moved)
 	h.is_player = false
+	h.is_human = false
 	# Wall Drop (skill 3) onto an empty spot: back on the ground, Swoop ready
 	h.ability_cd[2] = 0.0
 	var cast_ok: bool = h.cmd_cast(2, h.flat_pos() + (stand - wall_p).normalized() * 6.0)

@@ -44,14 +44,20 @@ func _ready() -> void:
 	# v1.5: after a match - Play Again starts the same setup, or open the match history
 	var goto := Global.menu_goto
 	Global.menu_goto = ""
+	Global.online = false
+	Global.net.match_started.connect(_on_online_match)   # v1.6: the room's host pressed Start
 	if goto == "history":
 		_profile_screen("history")
+	elif goto == "online":
+		_online_screen()
 	elif goto == "replay":
 		_start()
 		return
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--menushot="):
-			if "--settings" in OS.get_cmdline_user_args():
+			if "--online" in OS.get_cmdline_user_args():
+				_online_screen()   # v1.6
+			elif "--settings" in OS.get_cmdline_user_args():
 				_settings_screen()
 			elif "--profile" in OS.get_cmdline_user_args():
 				for tb in ["info", "history", "honors"]:
@@ -80,7 +86,7 @@ func _ready() -> void:
 						_gallery(int(g.substr(10)))
 			elif not "--title" in OS.get_cmdline_user_args():
 				_setup_screen()
-			await get_tree().create_timer(1.5).timeout
+			await get_tree().create_timer(3.0 if "--online" in OS.get_cmdline_user_args() else 1.5).timeout
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png(a.substr(11))
 			get_tree().quit()
@@ -277,10 +283,16 @@ func _main_screen() -> void:
 	prof.pressed.connect(func(): _profile_screen("info"))
 	var skins := _btn("Skin Shop", Vector2(380, 54))
 	skins.pressed.connect(_skins_screen)
-	var quit := _btn("Quit", Vector2(380, 54))
-	quit.tooltip_text = "Close the game"
-	quit.pressed.connect(func(): get_tree().quit())
-	for b in [play, prof, skins, quit]:
+	var online := _btn("Play Online", Vector2(380, 54))   # v1.6: friends and custom rooms
+	online.tooltip_text = "Add friends with their UID and play together in custom rooms."
+	online.pressed.connect(_online_screen)
+	var buttons := [play, online, prof, skins]
+	if not Global.is_web:   # v1.6: no Quit in the browser version (the tab is closed by the browser)
+		var quit := _btn("Quit", Vector2(380, 54))
+		quit.tooltip_text = "Close the game"
+		quit.pressed.connect(func(): get_tree().quit())
+		buttons.append(quit)
+	for b in buttons:
 		var c := CenterContainer.new()
 		c.add_child(b)
 		v.add_child(c)
@@ -1057,6 +1069,36 @@ func _pick_model() -> void:
 	shop_holder.add_child(shop_model)
 	_preview_rune(sk["fx"] if use_skin else pd["accent"])
 	shop_t = 0.0
+
+# ------------------------------------------------------------------ v1.6 online
+func _online_screen() -> void:
+	_clear()
+	Global.music.play("menu")
+	shade.color = Color(0.02, 0.03, 0.06, 0.5)
+	var os := OnlineScreen.new()
+	os.menu = self
+	screen_root.add_child(os)
+
+## The server started our room's match: same line-up and seed for everyone in it.
+func _on_online_match(m: Dictionary) -> void:
+	Global.online = true
+	Global.online_match = m
+	Global.ranked = false
+	Global.practice = false
+	Global.guide = ""
+	Global.difficulty = clampi(int(m.get("difficulty", 1)), 0, 2)
+	var lineup: Array = []
+	for e in m.get("lineup", []):
+		var d: Dictionary = e.duplicate()
+		d["team"] = int(d["team"])
+		d["player"] = str(d.get("uid", "")) == Global.net.uid
+		lineup.append(d)
+	Global.lineup = lineup
+	Global.music.stop()
+	LoadingScreen.open(get_tree(), lineup, "Online Custom Room  -  4 vs 4  -  %s bots" % Global.DIFFICULTY_NAMES[Global.difficulty])
+	await get_tree().process_frame
+	await get_tree().process_frame
+	get_tree().change_scene_to_file("res://scenes/game.tscn")
 
 func _start() -> void:
 	if selected_role != "":

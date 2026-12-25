@@ -23,11 +23,14 @@ var player_protector := "brakka"
 var difficulty := 1
 var auto_level := false
 var shadows := true
-var quality := 2           # graphics: 0 Low, 1 Medium, 2 High  (--quality=N)
+# v1.6: the browser version (Web export). It has no threads, no Quit, starts in the page (a browser
+# only allows fullscreen after a click or key press) and starts on Medium graphics.
+var is_web := OS.has_feature("web")
+var quality := 1 if is_web else 2   # graphics: 0 Low, 1 Medium, 2 High  (--quality=N)
 const QUALITY_NAMES := ["Low (fastest)", "Medium", "High (best looking)"]
 # v1.5 publishing: how the window shows (F11 switches). Fullscreen by default in the released game.
 const DISPLAY_NAMES := ["Windowed", "Fullscreen"]
-var display_mode := 0 if OS.is_debug_build() else 1
+var display_mode := 0 if (OS.is_debug_build() or OS.has_feature("web")) else 1
 var auto_buy := false      # buy the next recommended item automatically
 var show_range := true     # v1.5: a ring under your Protector showing basic attack range
 var ui_font: Font          # clean UI font (Segoe UI on Windows)
@@ -35,6 +38,9 @@ var title_font: Font       # fantasy serif for titles
 var autotest := false
 var result := {}
 var lineup: Array = []          # v1.5: both teams picked on the menu (see Protectors.pick_lineup)
+var net: Net                    # v1.6: the online server connection (scripts/net/net.gd)
+var online := false             # v1.6: this match is an online custom-room match
+var online_match: Dictionary = {}   # v1.6: the server's match_start message (seed, lineup, difficulty)
 var menu_goto := ""             # v1.5: what the menu opens after a match ("replay", "history")
 var ranked := false            # v1.5: Ranked match (stars, difficulty from your rank)
 var end_at := 0.0
@@ -331,6 +337,11 @@ func _ready() -> void:
 	add_child(sfx)
 	music = Music.new()
 	add_child(music)
+	net = Net.new()   # v1.6 online (connects only when you open the Online screen)
+	add_child(net)
+	for a in args:
+		if a.begins_with("--nettest="):
+			add_child(load("res://scripts/net/net_test.gd").new())   # v1.6 debug: scripted online match
 	load_settings()
 	load_profile()
 	if cli_skin != "":
@@ -350,7 +361,11 @@ func sound(name: String, pos = null, vol_db := 0.0, pitch_var := 0.07, min_gap_m
 		sfx.play(name, pos, vol_db, pitch_var, min_gap_ms)
 
 func _setup_fonts() -> void:
+	# v1.6: a browser can't use the PC's fonts, so symbols (rank stars, check marks) come from a
+	# bundled font (Noto Sans Symbols 2, SIL Open Font License, fonts/OFL.txt)
+	var symbols: Font = load("res://fonts/NotoSansSymbols2-Regular.ttf")
 	var f := SystemFont.new()
+	f.fallbacks = [symbols]
 	f.font_names = PackedStringArray(["Segoe UI", "Noto Sans", "Helvetica", "Arial"])
 	f.font_weight = 600
 	f.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
@@ -358,6 +373,7 @@ func _setup_fonts() -> void:
 	ui_font = f
 	ThemeDB.fallback_font = f
 	var t := SystemFont.new()
+	t.fallbacks = [symbols]
 	t.font_names = PackedStringArray(["Palatino Linotype", "Book Antiqua", "Georgia", "Times New Roman", "Noto Serif"])
 	t.font_weight = 700
 	t.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
@@ -377,6 +393,8 @@ func set_display(m: int) -> void:
 ## v1.5b: a windowed game must fit the screen it is on (title bar and taskbar included), or the
 ## bottom of every menu falls off small or scaled screens. 16:9, as big as fits, centred.
 func _fit_window() -> void:
+	if is_web:
+		return   # the game fills the browser page: the page sets the size
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot=") or a.begins_with("--menushot=") or a.begins_with("--wallpaper=") or a == "--uitest":
 			return   # screenshots and tests ask for an exact size (--resolution)

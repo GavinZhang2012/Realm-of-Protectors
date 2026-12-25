@@ -69,7 +69,7 @@ static func cast(h, a: Dictionary, rank: int, slot: int, origin: Vector3, point:
 			if tgt != null and is_instance_valid(tgt) and tgt.is_valid_target_for(h.team) and tgt.kind == "hero" and h.edge_dist(tgt) <= rng:
 				victim = tgt
 			else:
-				victim = g.pick_enemy_near(aim, h.team, 1.6 if h.is_player else 4.0, true, h, rng)
+				victim = g.pick_enemy_near(aim, h.team, 1.6 if h.is_human else 4.0, true, h, rng)
 			if victim == null:
 				return false
 			_flurry(h, a, rank, victim, col)
@@ -505,7 +505,7 @@ static func _flurry(h, a: Dictionary, rank: int, victim, col: Color) -> void:
 		g.schedule(k * iv + 0.05, func():
 			if not is_instance_valid(h) or h.dead or not is_instance_valid(victim) or victim.dead:
 				return
-			var ang = TAU * float(kk) / float(n) + randf() * 0.5
+			var ang = TAU * float(kk) / float(n) + g.rng.randf() * 0.5
 			var off = Vector3(cos(ang), 0, sin(ang)) * 2.0
 			h.teleport(g.nav.nearest_free(victim.flat_pos() + off))
 			h.face(victim.flat_pos() - h.flat_pos())
@@ -723,7 +723,7 @@ static func _iskra_cast(h, a: Dictionary, rank: int, origin: Vector3, point: Vec
 		"wall_drop":
 			# drop onto an enemy near where you aim, or onto the spot itself
 			var rng := float(a["range"])
-			var victim = g.pick_enemy_near(aim, h.team, 1.6 if h.is_player else 4.0, false, h, rng)
+			var victim = g.pick_enemy_near(aim, h.team, 1.6 if h.is_human else 4.0, false, h, rng)
 			var dest: Vector3
 			if victim != null:
 				var away: Vector3 = origin - victim.flat_pos()
@@ -843,7 +843,7 @@ static func _perch_tick(h, delta: float) -> void:
 		# (a recall home, a knockback) take him down. Bots also drop when they walk somewhere,
 		# or after 4 s with nothing in reach, so they never get stuck up there.
 		var pc: Dictionary = h.kit["perch"]
-		var bot: bool = h.controller != null or not h.is_player
+		var bot: bool = h.controller != null or not h.is_human
 		if bot:
 			pc["idle"] = 0.0 if g.nearest_enemy(h.flat_pos(), h.team, h.get_range() + 1.0, false) != null else float(pc.get("idle", 0.0)) + delta
 		# walking along the wall: a step that leaves the wall is undone (the player slides along it and turns);

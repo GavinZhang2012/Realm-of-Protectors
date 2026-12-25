@@ -55,7 +55,10 @@ var ability_cd: Array = [0.0, 0.0, 0.0, 0.0]
 var skill_points: int = 1
 var spells: Array = ["flash", "heal"]
 var spell_cd: Array = [0.0, 0.0]
-var is_player: bool = false
+var is_player: bool = false   # the Protector THIS game controls (camera, HUD, sounds)
+var is_human: bool = false    # v1.6: played by a person (you, or another player online): game rules use this
+var auto_lvl: bool = false    # v1.6: this human levels abilities automatically (their own setting)
+var owner_name := ""          # v1.6: the player's name online ("" = a bot or you offline)
 var controller = null
 var kills: int = 0
 var deaths: int = 0
@@ -226,7 +229,7 @@ func gain_xp(amount: float) -> void:
 			game.fx.level_up(flat_pos())
 		if is_player:
 			game.hud.announce("Level %d!" % level, Color(1, 0.9, 0.4), 1.2)
-		if controller != null or Global.auto_level:
+		if controller != null or auto_lvl:
 			auto_level()
 	if level >= MAX_LEVEL:
 		xp = 0.0
@@ -799,7 +802,7 @@ func respawn() -> void:
 	if dummy:
 		teleport(home)
 	else:
-		teleport(fountain + Vector3(randf_range(-3, 3), 0, randf_range(-3, 3)))
+		teleport(fountain + Vector3(game.rng.randf_range(-3, 3), 0, game.rng.randf_range(-3, 3)))
 	visible = true
 	game.fx.level_up(flat_pos())
 	stun_t = 0.0
@@ -842,7 +845,7 @@ func cmd_move(p: Vector3) -> void:
 ## bridge (more than 1.6x the straight line), walk straight through the river instead.
 func set_destination(dest: Vector3) -> void:
 	super.set_destination(dest)
-	if not is_player or controller != null or path.size() < 2:   # humans only, not the autotest autopilot
+	if not is_human or controller != null or path.size() < 2:   # humans only, not the autotest autopilot
 		return
 	var straight := flat_pos().distance_to(dest)
 	var plen := 0.0
@@ -1120,7 +1123,7 @@ func _spell_target(aim: Vector3):
 	var best = null
 	var bd := 99.0
 	for h in game.units:
-		if h.kind != "hero" or h.dead or h.team == team or not h.visible:
+		if h.kind != "hero" or h.dead or h.team == team or not game.vis(team, h):
 			continue
 		var d: float = h.flat_pos().distance_to(aim)
 		if dist_to(h) <= 8.0 + h.radius and d < 6.0 and d < bd:
@@ -1128,7 +1131,7 @@ func _spell_target(aim: Vector3):
 			best = h
 	if best == null:
 		for h in game.units:
-			if h.kind == "hero" and not h.dead and h.team != team and dist_to(h) <= 8.0 + h.radius and h.visible:
+			if h.kind == "hero" and not h.dead and h.team != team and dist_to(h) <= 8.0 + h.radius and game.vis(team, h):
 				if best == null or dist_to(h) < dist_to(best):
 					best = h
 	return best
@@ -1223,7 +1226,7 @@ func update(delta: float) -> void:
 		recall_t -= delta
 		if recall_t <= 0.0:
 			recall_t = 0.0
-			teleport(fountain + Vector3(randf_range(-2, 2), 0, randf_range(-2, 2)))
+			teleport(fountain + Vector3(game.rng.randf_range(-2, 2), 0, game.rng.randf_range(-2, 2)))
 			if is_player:
 				game.camera_rig.snap_to(flat_pos())
 		return
@@ -1270,7 +1273,7 @@ func update(delta: float) -> void:
 			return
 	if attack_move:
 		var e = game.nearest_enemy(flat_pos(), team, get_range() + 3.0, true)
-		if e != null and (controller != null or e.visible):
+		if e != null and (controller != null or game.vis(team, e)):
 			target = e
 			return
 		if not step_path(delta):
@@ -1427,7 +1430,7 @@ static func _ease3(a: Vector3, b: Vector3, t: float) -> Vector3:
 ## v1.5 Iskra: on the wall a step that would leave the wall is turned into a slide along it,
 ## or refused BEFORE he moves (no move-then-snap-back, which made him shake).
 func move_dir(dir: Vector3, step: float) -> void:
-	if pid == "iskra" and kit.has("perch") and not kit.has("flying") and not dashing and controller == null and is_player:
+	if pid == "iskra" and kit.has("perch") and not kit.has("flying") and not dashing and controller == null and is_human:
 		if Kits.wall_dir_at(self, flat_pos() + dir * step) == Vector3.ZERO:
 			var wd: Vector3 = kit["perch"]["wall"]
 			var tan := Vector3(-wd.z, 0, wd.x)

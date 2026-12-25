@@ -65,6 +65,8 @@ func play(track: String) -> void:
 		return
 	current = track
 	var s := load_track(track)
+	if s == null and Global.is_web:
+		s = web_theme(track)
 	if s != null:
 		_start(s)
 		return
@@ -73,6 +75,19 @@ func play(track: String) -> void:
 		_builtin_theme(track, func():
 			if current == track:
 				_start(_themes[track]))
+
+## v1.6: the browser version has no threads and composing a theme takes minutes, so it ships the
+## themes ready-made: web_music/<track>.ogg, made from the cached WAVs by
+## web_music/make_web_music.sh. Only the Web export includes that folder.
+var _web_themes: Dictionary = {}
+func web_theme(track: String) -> AudioStream:
+	if not _web_themes.has(track):
+		var path := "res://web_music/%s.ogg" % track
+		var s: AudioStreamOggVorbis = load(path) if ResourceLoader.exists(path) else null
+		if s != null:
+			s.loop = true
+		_web_themes[track] = s
+	return _web_themes[track]
 
 ## Starts a stream; if another one is playing, it fades out quickly first.
 func _start(s: AudioStream) -> void:

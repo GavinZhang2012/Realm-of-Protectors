@@ -23,8 +23,11 @@ func _ready() -> void:
 	var t0 := Time.get_ticks_msec()
 	_build_all()
 	# v1.5: each Protector's own sounds are built on a background thread (about 4 s), ready long before a match
-	_bg_thread = Thread.new()
-	_bg_thread.start(_build_heroes_bg)
+	if OS.has_feature("web"):
+		_build_heroes_stepwise()   # v1.6: the browser version has no threads
+	else:
+		_bg_thread = Thread.new()
+		_bg_thread.start(_build_heroes_bg)
 	if Global.autotest:
 		print("[sfx] %d sounds synthesized in %d ms" % [streams.size(), Time.get_ticks_msec() - t0])
 
@@ -397,6 +400,13 @@ func _build_heroes_bg() -> void:
 		ensure_hero(pid, true)
 	_into = null
 	call_deferred("_merge_bg", out)
+
+## v1.6 (browser): one Protector's sounds per frame on the main thread, while the menu is up.
+## Until a Protector's sounds are built, it uses the shared ones (as on desktop).
+func _build_heroes_stepwise() -> void:
+	for pid in VOICES_BY_HERO:
+		await get_tree().process_frame
+		ensure_hero(pid)
 
 func _merge_bg(out: Dictionary) -> void:
 	for k in out:

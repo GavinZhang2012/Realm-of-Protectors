@@ -38,13 +38,25 @@ var report_t: float = 0.0
 var vision_t: float = 0.0
 var practice = null              # PracticeMode node in Test Mode (v0.7), else null
 var phase: int = 0                # 0 early, 1 mid, 2 late (v0.9)
+var rng := RandomNumberGenerator.new()   # v1.6: random numbers for the game rules (seeded online)
+var net_match = null              # v1.6: NetMatch node in an online match (scripts/net/net_match.gd)
+var _next_id := 1
+var by_id: Dictionary = {}        # v1.6: net_id -> unit (commands name units by id)
 const PHASE_TIPS := [
 	"Early game: Arcanists and Vanguards are strongest. Mid lane, go gank!",
 	"Mid game: Stalkers hunt and take towers. Vanguards get very tanky. Arcanists guard towers.",
 	"Late game: Rangers deal huge damage. Group up for team fights. Stalkers split-push."]
 
 func _ready() -> void:
-	randomize()
+	# v1.6 online: every game in the match runs the same simulation from the same seed, so all the
+	# game rules draw their random numbers from `rng` (looks and sounds keep using randf()).
+	if Global.online:
+		var sd := int(Global.online_match.get("seed", 1))
+		seed(sd)
+		rng.seed = sd
+	else:
+		randomize()
+		rng.randomize()
 	Engine.time_scale = 1.0
 	nav = NavGrid.new()
 	_build_world()
@@ -74,6 +86,10 @@ func _ready() -> void:
 	player_input = PlayerInputScript.new()
 	player_input.game = self
 	add_child(player_input)
+	if Global.online:
+		net_match = NetMatch.new()   # v1.6: the match moves with the server's turns
+		net_match.game = self
+		add_child(net_match)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--wallpaper="):
 			_wallpaper(a.substr(12))   # v1.5: key art of the whole map (scripts/visuals/wallpaper.gd)
@@ -118,8 +134,16 @@ func _prepare_lanes() -> void:
 		lane_cum[lane] = cum
 
 func add_unit(u) -> void:
+	u.net_id = _next_id
+	by_id[_next_id] = u
+	_next_id += 1
 	add_child(u)
 	units.append(u)
+
+## v1.6: the unit with this net_id, or null (gone, or -1).
+func unit_by_id(id) -> Variant:
+	var u = by_id.get(int(id), null)
+	return u if u != null and is_instance_valid(u) else null
 
 func _spawn_structures() -> void:
 	for t in [0, 1]:
@@ -191,9 +215,32 @@ func _spawn_heroes() -> void:
 		var fp := MapData.fountain_pos(t)
 		var a := i * PI / 2.0 + PI / 4.0
 		h.position = fp + Vector3(cos(a) * 4.0, 0, sin(a) * 4.0)
-		if e["player"]:
+		if Global.online:
+			# v1.6: a person's slot (you or another player) or a bot. Everything here comes from the
+			# server's line-up, so every game in the match sets the heroes up the same way.
+			var uid := str(e.get("uid", ""))
+			if uid != "":
+				h.is_human = true
+				h.owner_name = str(e.get("name", ""))
+				h.auto_lvl = bool(e.get("auto_level", false))
+				var sp: Array = e.get("spells", [])
+				if sp.size() == 2 and Hero.SPELLS.has(sp[0]) and Hero.SPELLS.has(sp[1]) and sp[0] != sp[1]:
+					h.spells = sp.duplicate()
+				var bl: Array = e.get("build", [])
+				if not bl.is_empty():
+					h.custom_build = bl.filter(func(id): return Items.LIST.has(id))
+				if uid == Global.net.uid:
+					player = h
+					h.is_player = true
+			else:
+				h.controller = BotAIScript.new(h, self)
+				h.dmg_mult = [0.85, 1.0, 1.12][Global.difficulty]   # online: the room's bot level, on both teams
+				h.gold_mult = [0.85, 1.0, 1.15][Global.difficulty]
+		elif e["player"]:
 			player = h
 			h.is_player = true
+			h.is_human = true
+			h.auto_lvl = Global.auto_level
 			if Global.guide == "" and not (Global.autotest or Global.uitest or Global.passivetest):
 				h.spells = Loadout.spells_for(pid, role)   # v1.5 loadout
 				h.custom_build = Loadout.build_for(pid, role)
@@ -201,17 +248,24 @@ func _spawn_heroes() -> void:
 				h.controller = BotAIScript.new(h, self)
 		else:
 			h.controller = BotAIScript.new(h, self)
-		if t == 1:
+		if t == 1 and not Global.online:
 			h.dmg_mult = [0.85, 1.0, 1.12][Global.difficulty]
 			h.gold_mult = [0.85, 1.0, 1.15][Global.difficulty]
-		if h.controller != null:
-			h.auto_level()
-		elif Global.auto_level:
+		if h.controller != null or h.auto_lvl:
 			h.auto_level()
 		add_unit(h)
 		heroes.append(h)
 # ================================================================== main loop
+const SIM_DT := 1.0 / 60.0   # v1.6 online: the fixed tick every game in the match uses
+
 func _process(delta: float) -> void:
+	if net_match != null:
+		net_match.advance(delta)   # online: steps of SIM_DT, only as far as the server's turns go
+	else:
+		sim_step(delta)
+
+## One step of the match simulation.
+func sim_step(delta: float) -> void:
 	if game_over:
 		return
 	time += delta
@@ -309,7 +363,7 @@ func _waves() -> void:
 				m.empower()
 			var pts: Array = m.lane_pts
 			var dir: Vector3 = (pts[1] - pts[0]).normalized()
-			m.position = pts[0] + dir * 7.0 + Vector3(randf_range(-0.5, 0.5), 0, randf_range(-0.5, 0.5))
+			m.position = pts[0] + dir * 7.0 + Vector3(rng.randf_range(-0.5, 0.5), 0, rng.randf_range(-0.5, 0.5))
 			m.face(dir)
 			add_unit(m)
 
@@ -446,7 +500,7 @@ func auto_target(h, r: float, around: Vector3, include_structures := false):
 	var best = null
 	var bs := 1e9
 	for u in units:
-		if u.dead or u.team == h.team or u.untargetable or not u.visible:
+		if u.dead or u.team == h.team or u.untargetable or not vis(h.team, u):
 			continue
 		if u.structure and (not include_structures or u.invulnerable):
 			continue
@@ -474,6 +528,13 @@ func sees(t: int, u) -> bool:
 		return true
 	return seen[t].has(u)
 
+## v1.6: can team `t` see `u`, for the game rules? Offline this is what you see (as before);
+## online it is that team's own vision, the same in every game of the match.
+func vis(t: int, u) -> bool:
+	if Global.online:
+		return u.structure or sees(t, u)
+	return u.visible
+
 func _update_vision() -> void:
 	var pt: int = player.team
 	for u in units:
@@ -494,7 +555,7 @@ func _update_vision() -> void:
 			if u.team == t or u.dead:
 				continue
 			# the bots only need to know about Protectors; the player team needs everything
-			if t != pt and u.kind != "hero":
+			if t != pt and u.kind != "hero" and not Global.online:   # v1.6: online both teams see everything they should
 				continue
 			if u.structure:
 				out[u] = true
@@ -946,6 +1007,7 @@ func announce_all(text: String, c: Color) -> void:
 
 func _remove_unit(u) -> void:
 	units.erase(u)
+	by_id.erase(u.net_id)
 	var c: Color = Global.team_color(u.team).lightened(0.4) if u.team != Global.NEUTRAL else Color(1.0, 0.85, 0.5)
 	if u.visible:
 		fx.sparks(u.position + Vector3(0, 1.0, 0), c, 12, 6.0, 0.55, 0.24)
@@ -978,6 +1040,8 @@ func _end_game(win_team: int) -> void:
 	game_over = true
 	winner = win_team
 	Engine.time_scale = 1.0
+	if Global.online:
+		Global.net.send({"t": "match_end"})   # v1.6: the room goes back to its lobby
 	Global.result = {"win": win_team == player.team, "time": time}
 	camera_rig.follow = null
 	camera_rig.locked = false
@@ -1054,11 +1118,18 @@ func _unit_label(u) -> String:
 	return "this tower" if u.kind == "tower" else ("the minions" if u.kind == "minion" else "this")
 
 ## Signal to your team. The player's signals make up to 2 nearby allied bots answer and help.
+## v1.6 online: your ping is sent to the server and happens in every game when its turn comes.
 func ping(kind: String, pos: Vector3, from, tgt = null) -> void:
 	if from == player:
 		if time < ping_ready:
 			return
 		ping_ready = time + 0.7
+		if net_match != null:
+			order("ping", [kind, pos, tgt])
+			return
+	do_ping(kind, pos, from, tgt)
+
+func do_ping(kind: String, pos: Vector3, from, tgt = null) -> void:
 	var text: String = PING_INFO[kind][0]
 	if kind == "attack" and tgt != null:
 		text = "Attack %s!" % _unit_label(tgt)
@@ -1071,19 +1142,20 @@ func ping(kind: String, pos: Vector3, from, tgt = null) -> void:
 			text = "Gather at the Colossus!"
 	var col: Color = PING_INFO[kind][1]
 	pings.append({"kind": kind, "pos": pos, "t": time, "team": from.team, "text": text})
+	if from.is_human:
+		_answer_ping(kind, pos, tgt, from)   # allied bots answer people's signals (in every game alike)
 	if from.team != player.team:
 		return
-	hud.feed("%s: %s" % ["You" if from == player else from.display_name, text], col)
+	var who: String = "You" if from == player else (from.owner_name if from.owner_name != "" else from.display_name)
+	hud.feed("%s: %s" % [who, text], col)
 	fx.ring(pos, 2.6, col, 1.2)
 	fx.pillar(pos, 0.5, col, 5.0, 1.0)
 	Global.sound("ping_retreat" if kind == "retreat" else "ping", null, -4.0, 0.0, 200)
-	if from == player:
-		_answer_ping(kind, pos, tgt)
 
-func _answer_ping(kind: String, pos: Vector3, tgt) -> void:
+func _answer_ping(kind: String, pos: Vector3, tgt, from) -> void:
 	var cands: Array = []
 	for h in heroes:
-		if h != player and h.team == player.team and not h.dead and h.controller != null and h.controller.has_method("answer_call"):
+		if h != from and h.team == from.team and not h.dead and h.controller != null and h.controller.has_method("answer_call"):
 			cands.append(h)
 	cands.sort_custom(func(a, b): return a.flat_pos().distance_to(pos) < b.flat_pos().distance_to(pos))
 	var n := 0
@@ -1095,7 +1167,7 @@ func _answer_ping(kind: String, pos: Vector3, tgt) -> void:
 			var hh = h
 			var line: String = "Falling back!" if kind == "retreat" else ("On my way!" if hh.flat_pos().distance_to(pos) > 12.0 else "I'm here!")
 			schedule(0.5 + 0.4 * n, func():
-				if is_instance_valid(hh):
+				if is_instance_valid(hh) and hh.team == player.team:
 					hud.feed("%s: %s" % [hh.display_name, line], Global.team_color(hh.team).lightened(0.35)))
 
 # ------------------------------------------------------------------ v1.5 surrender
@@ -1108,11 +1180,11 @@ func behind_score(t: int) -> int:
 
 ## Crushed enemy bots may give up after 8:00 (not in bot tests or Test Mode).
 func _enemy_surrender() -> void:
-	if Global.autotest or Global.practice or game_over or time < enemy_surrender_check:
+	if Global.autotest or Global.practice or Global.online or game_over or time < enemy_surrender_check:
 		return
 	enemy_surrender_check = time + 60.0
 	var et: int = 1 - player.team
-	if behind_score(et) >= 14 and randf() < 0.6:
+	if behind_score(et) >= 14 and rng.randf() < 0.6:
 		surrendered = et
 		hud.kill_banner("ENEMY SURRENDERS", "The %s team gave up!" % Global.team_name(et), Color(1.0, 0.85, 0.35))
 		schedule(2.0, func(): _end_game(player.team))
@@ -1151,3 +1223,81 @@ func _demo_extras() -> void:
 		player.take_damage(180.0, "magic", foes[1])
 		player.take_damage(90.0, "true", foes[0])
 		player.take_damage(9999.0, "magic", foes[2])
+
+# ------------------------------------------------------------------ v1.6 orders (online-ready)
+## Everything you tell your Protector to do goes through here. Offline it happens right away.
+## Online it is sent to the server and happens in every game when its turn arrives (exec_order),
+## and this returns whether it will probably work (for the click sound and hints).
+func order(cmd: String, args := []) -> bool:
+	if net_match == null:
+		return exec_order(player, cmd, args)
+	net_match.send(cmd, args)
+	var p: Hero = player
+	match cmd:
+		"level": return p.can_level(int(args[0]))
+		"cast":
+			var t: String = p.ability(int(args[0]))["type"]
+			return p.can_cast(int(args[0])) and (args[2] != null or not t in ["target", "target_dash", "flurry"])
+		"buy": return p.can_buy(str(args[0])) == ""
+		"sell": return int(args[0]) >= 0 and int(args[0]) < p.items.size()
+	return true
+
+## Carries out an order for hero `h`. Positions may come as Vector3 or (from the server) [x, z],
+## units as nodes or net_ids.
+func exec_order(h, cmd: String, a: Array) -> bool:
+	if h == null or not is_instance_valid(h):
+		return false
+	match cmd:
+		"move": h.cmd_move(_ov(a[0]))
+		"attack":
+			var u = _ou(a[0])
+			if u != null:
+				h.cmd_attack(u)
+		"amove": h.cmd_attack_move(_ov(a[0]))
+		"stop": h.cmd_stop()
+		"recall": h.cmd_recall()
+		"spell": return h.cmd_spell(int(a[0]), _ov(a[1]))
+		"cast": return h.cmd_cast(int(a[0]), _ov(a[1]), _ou(a[2]))
+		"qcast":
+			var u2 = _ou(a[1])
+			if u2 != null:
+				h.queue_cast(int(a[0]), u2)
+		"level": return h.level_ability(int(a[0]))
+		"buy": return h.buy(str(a[0]))
+		"sell": return h.sell(int(a[0]))
+		"wasd":
+			h.wasd_dir = _ov(a[0])
+			if h.wasd_dir != Vector3.ZERO:
+				h.wasd_dir = h.wasd_dir.normalized()
+				h.cancel_recall()
+		"ping": do_ping(str(a[0]), _ov(a[1]), h, _ou(a[2]))
+		"left":
+			# a player left the match: a bot plays their Protector from now on
+			h.is_human = false
+			h.controller = BotAIScript.new(h, self)
+			var who: String = h.owner_name if h.owner_name != "" else h.display_name
+			hud.feed("%s left the match - a bot plays %s now" % [who, h.display_name], Color(1, 0.75, 0.5))
+	return true
+
+func _ov(v) -> Vector3:
+	if v is Vector3:
+		return v
+	if v is Array and v.size() >= 2:
+		return Vector3(float(v[0]), 0.0, float(v[1]))
+	return Vector3.ZERO
+
+func _ou(v):
+	if v == null:
+		return null
+	if v is Object:
+		return v if is_instance_valid(v) else null
+	return unit_by_id(v)
+
+## v1.6 online: a short checksum of the match, the same in every game unless they went out of sync.
+func sync_hash() -> String:
+	var s := 0
+	for h in heroes:
+		s = (s * 31 + int(round(h.position.x * 100.0)) * 7 + int(round(h.position.z * 100.0)) * 13 + int(round(h.hp)) + int(h.gold) * 3) % 1000000007
+	for st in structures:
+		s = (s * 31 + int(round(st.hp))) % 1000000007
+	return "%d:%d:%d" % [s, units.size(), int(round(time * 60.0))]

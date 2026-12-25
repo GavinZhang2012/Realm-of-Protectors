@@ -18,11 +18,30 @@ Roles: **Vanguard** (top), **Arcanist** (mid), **Stalker** (jungle), **Ranger** 
 - Debug: `--menushot=png --gallery=N` shows page N of every Protector in their default look (front) and skin (back); `--gallery-only=iskra` is a close-up.
 
 ## Publishing (v1.5)
-- Build the player version: install the Godot 4.8 export templates (Editor > Manage Export Templates, or put `windows_release_x86_64.exe` in `%APPDATA%Godotxport_templates.8.stable`), then run
+- Build the player version: install the Godot 4.8 export templates (Editor > Manage Export Templates, or put `windows_release_x86_64.exe` in `%APPDATA%/Godot/export_templates/4.8.stable`), then run
   `godot --headless --export-release "Windows Desktop" export/windows/RealmOfProtectors.exe`.
-- The preset (`export_presets.cfg`) packs everything into one `.exe` with the winged-shield icon and version 1.5.3, and leaves out the `.bat` files, `music/`, `export/` and `publish/`.
+- The preset (`export_presets.cfg`) packs everything into one `.exe` with the winged-shield icon and version 1.6.0, and leaves out the `.bat` files, `music/`, `export/` and `publish/`.
 - Zip `RealmOfProtectors.exe` with `publish/README.txt` (use `tar -a -c -f name.zip folder` so the paths work everywhere). Store page text and an upload checklist are in `publish/store_page.md`.
 - The released game starts fullscreen (F11 or Settings > Display switches), has a small Quit button, and ignores `--admin`.
+
+## Browser version
+- Needs the web templates too (`web_nothreads_release.zip` in the same templates folder). Run
+  `godot --headless --export-release "Web" export/web/index.html`, then zip the *contents* of `export/web` (index.html at the top of the zip).
+- It is single-threaded, so it works on any host without special headers (itch.io, GitHub Pages).
+- Differences from the desktop game: it starts inside the page (F11 or Settings > Display goes fullscreen), has no Quit button, starts on Medium graphics, and builds each Protector's sounds over the first few seconds instead of on a background thread.
+- Composing the music in code takes minutes, so the browser version plays ready-made copies: `web_music/*.ogg`. After changing a theme (and bumping `Music.CACHE_VER`), run the desktop game once so it composes and caches the new themes, then run `web_music/make_web_music.sh`. Only the Web preset includes `web_music/`.
+- A browser can't use the PC's fonts. The game falls back to Godot's built-in font, plus `fonts/NotoSansSymbols2-Regular.ttf` for the rank stars and check marks (SIL Open Font License, `fonts/OFL.txt`).
+- Saves and settings are kept in the browser's storage for that site.
+
+## Play Online: friends and custom rooms (v1.6)
+- Main menu > **Play Online** connects to the online server (`server/`, see `server/README.md` to put it on Render for free).
+- **UID:** every player has a 9-digit UID, shown at the top (Copy button). It stays the same as long as `user://online.cfg` is kept.
+- **Friends:** type a friend's UID and press Add Friend; they Accept on their side. Friends see each other online, in a room or in a match, and can Join or Invite each other. Remove takes someone off your list.
+- **Custom rooms:** Create Room gives a 5-letter code. Friends join with the code or an invite. 8 places (4 roles per team), Move here to change team or role, pick your Protector at the bottom. The host chooses the bot level, can remove players, and starts the match. Empty places are bots.
+- **Online matches** use lockstep: every game runs the same match, and only orders (move, attack, cast, level up, buy, sell, signals) go over the network, 20 turns a second. A checksum every 5 s checks the games still agree. A player who leaves is replaced by a bot. Online matches never pause and have no surrender vote.
+- **Safety:** no chat. Others only see your name (3-16 letters/numbers, set on the Online screen) and UID.
+- Code: `scripts/net/net.gd` (connection, UID, friends, rooms), `scripts/net/net_match.gd` (turns), `scripts/screens/online_screen.gd` (screens). All game rules use `game.rng` (seeded) and `hero.is_human`; looks and sounds keep `randf()` and `is_player`. Player controls go through `game.order()`.
+- Test: `--nettest=host|join` plays a scripted online match between two copies of the game (see `server/README.md`).
 
 ## Controls
 These are the default keys. **Settings** (Profile > Settings, or Esc in a match) lets you switch to **WASD movement**, use **Q W E R** or **Z X C V** for abilities, choose **quick cast** (cast the moment you press the key), and rebind any key. Settings are saved between sessions.

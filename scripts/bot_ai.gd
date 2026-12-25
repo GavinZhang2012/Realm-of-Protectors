@@ -29,7 +29,7 @@ func _init(hero, g) -> void:
 	h = hero
 	game = g
 	build = Items.build_for(h.pid, h.role)
-	var diff: int = Global.difficulty if h.team == 1 else 1
+	var diff: int = Global.difficulty if (h.team == 1 or Global.online) else 1   # v1.6: online, every bot uses the room's level
 	think_rate = [0.45, 0.28, 0.16][diff]
 	accuracy = [0.45, 0.8, 1.0][diff]
 	aggression = [0.8, 1.0, 1.2][diff]
@@ -49,7 +49,7 @@ func update(delta: float) -> void:
 	think_t -= delta
 	if think_t > 0.0:
 		return
-	think_t = think_rate * randf_range(0.8, 1.2)
+	think_t = think_rate * game.rng.randf_range(0.8, 1.2)
 	_think()
 
 ## v1.0: sidestep enemy skillshots that are about to hit us (each one is judged once,
@@ -76,7 +76,7 @@ func _dodge() -> void:
 		if miss > need:
 			continue
 		dodge_seen[p] = true
-		if randf() > dodge_skill:
+		if game.rng.randf() > dodge_skill:
 			continue
 		var perp := Vector3(-p.dir.z, 0, p.dir.x)
 		if side.dot(perp) < 0.0:
@@ -443,7 +443,7 @@ func _predict(t, a: Dictionary) -> Vector3:
 		tt += h.dist_to(t) / speed
 	var v: Vector3 = t.vel
 	v.y = 0.0
-	var err := Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * (1.0 - accuracy) * 3.0
+	var err := Vector3(game.rng.randf_range(-1, 1), 0, game.rng.randf_range(-1, 1)) * (1.0 - accuracy) * 3.0
 	return p + v * tt * accuracy + err
 
 func _use_abilities_on(t) -> void:
@@ -606,7 +606,7 @@ func _lane(lane: String) -> void:
 		var tw2 = game.outer_tower(h.team, lane)
 		var p2: float = game.lane_progress(lane, tw2.flat_pos(), h.team)
 		goal = game.lane_point(lane, h.team, p2 + 2.0)
-	var side := Vector3(randf_range(-1.5, 1.5), 0, randf_range(-1.5, 1.5))
+	var side := Vector3(game.rng.randf_range(-1.5, 1.5), 0, game.rng.randf_range(-1.5, 1.5))
 	if me.distance_to(goal) > 3.0:
 		_move(goal + side)
 
